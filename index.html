@@ -432,6 +432,44 @@
         }
 
         #intro-credit.show { opacity: 1; }
+        #fala-garca {
+            position: absolute;
+            z-index: 6;
+            left: 50%;
+            bottom: max(22%, calc(env(safe-area-inset-bottom) + 82px));
+            transform: translateX(-50%);
+            width: min(88%, 460px);
+            padding: 12px 16px;
+            color: #e7e3d8;
+            background: rgba(13, 19, 24, 0.88);
+            border: 1px solid #576068;
+            border-radius: 8px;
+            font-family: 'Sawarabi Mincho', serif;
+            text-align: center;
+            line-height: 1.5;
+            pointer-events: none;
+        }
+
+        #impulso-garca {
+            position: absolute;
+            z-index: 7;
+            right: max(16px, env(safe-area-inset-right));
+            bottom: max(16px, env(safe-area-inset-bottom));
+            min-width: 88px;
+            min-height: 52px;
+            padding: 8px 12px;
+            border: 1px solid #849a9e;
+            border-radius: 28px;
+            background: rgba(18, 35, 43, 0.92);
+            color: #e8efed;
+            font: inherit;
+            touch-action: none;
+            cursor: pointer;
+        }
+
+        #impulso-garca[aria-disabled="true"] { opacity: 0.55; }
+        #impulso-garca small { display: block; font-size: 0.68em; }
+        @media (pointer: coarse) { #impulso-garca small { display: none; } }
     </style>
 </head>
 <body>
@@ -496,6 +534,10 @@
     </div>
 
     <div id="intro-credit" role="status"></div>
+    <div id="fala-garca" role="status" hidden></div>
+    <button id="impulso-garca" type="button" aria-keyshortcuts="Space" onclick="ativarImpulsoGarca()" hidden>
+        Impulso <small>Espaço</small>
+    </button>
     <canvas id="gameCanvas"></canvas>
 
     <script>
@@ -537,6 +579,11 @@
             '#####.#######'
         ];
         const colunaEntradaLabirinto = labirinto.at(-1).indexOf('.');
+        const faseGarca = 9;
+        const falaGarca = document.getElementById('fala-garca');
+        const botaoImpulso = document.getElementById('impulso-garca');
+        const alturaSaidaGarca = 0.47;
+        let garca = null;
         let faseAtual = 0; // Inicia em 0 para a dança do menu
         let pedras = [];
         let manchaSangue = null; 
@@ -836,10 +883,11 @@
                 }
             },
             atualizar: function() {
+                if (garca?.etapa === 'frase') return;
                 if (!this.espinha.length) this.init();
                 
                 // velScale inicializada de forma segura no topo do método para evitar ReferenceError (Temporal Dead Zone)
-                let velScale = bloqueioCapitulo ? 0.25 : 1.0;
+                const velScale = bloqueioCapitulo ? 0.25 : garca?.recuperacao > 0 ? 0.42 : 1;
 
                 if (modoEntradaAutonoma) {
                     const destinoEntradaY = faseAtual === 5
@@ -912,6 +960,13 @@
 
                 let proximoX = this.x + Math.cos(this.angulo) * this.velocidade;
                 let proximoY = this.y + Math.sin(this.angulo) * this.velocidade;
+                if (garca?.impulso > 0) {
+                    const intensidade = 4.2 * Math.sin(Math.PI * garca.impulso / 32);
+                    proximoX += Math.cos(garca.anguloImpulso) * intensidade;
+                    proximoY += Math.sin(garca.anguloImpulso) * intensidade;
+                    garca.impulso--;
+                    this.faseOndas += 0.08;
+                }
 
                 if (faseAtual === 5) {
                     if (colideLabirinto(proximoX, this.y)) proximoX = this.x;
@@ -928,10 +983,10 @@
                     });
                 }
 
-                const margemLateral = faseAtual === 5 ? 8 : 40;
+                const margemLateral = faseAtual === 5 ? 8 : garca ? 18 : 40;
                 this.x = Math.max(margemLateral, Math.min(canvas.width - margemLateral, proximoX));
                 const fundo = faseAtual === 5 ? canvas.height - tamanhoCelulaLabirinto().altura / 2 : canvas.height - 14;
-                this.y = Math.min(fundo, proximoY);
+                this.y = Math.min(fundo, garca ? Math.max(18, proximoY) : proximoY);
 
                 // --- SISTEMA DE TRANSIÇÃO DE NÍVEIS ATUALIZADO SÍNCRONO ---
                 if (faseAtual === 1 && this.y < -40) fecharParaFase2();
@@ -946,7 +1001,7 @@
                 }
                 else if (faseAtual === 4 && this.y < -40) transitarParaF5(); 
                 else if (faseAtual === 5 && this.y < -40) transitarParaFase6(); 
-                else if (faseAtual === 6 && this.y < -40) transitarParaFase7(); 
+                else if (faseAtual === 6 && this.y < -40) iniciarEncontroGarca(); 
                 else if (faseAtual === 7 && this.y < -40) {
                     if (temSegundaEscama) { transitarParaFase8(); } 
                     else {
@@ -1194,7 +1249,7 @@
         let tempoProximaNota = 0;
 
         function atualizarTrilhaLago() {
-            if (!audioCtx || audioCtx.state !== 'running' || faseAtual === 0 || faseAtual === 8 || document.hidden) return;
+            if (!audioCtx || audioCtx.state !== 'running' || faseAtual === 0 || faseAtual === 8 || garca?.etapa === 'frase' || document.hidden) return;
             const agora = audioCtx.currentTime;
             if (agora < tempoProximaNota) return;
             const [nota, intervalo] = melodiaLago[indiceMelodia];
@@ -1741,6 +1796,7 @@
         }
 
         function retornarAoMenu() {
+            encerrarEncontroGarca();
             limparControles();
             introAtiva = false;
             creditoIntro.classList.remove('show');
@@ -1958,6 +2014,246 @@
             hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 6500);
         }
 
+        function mostrarFalaGarca(texto) {
+            falaGarca.textContent = texto;
+            falaGarca.hidden = !texto;
+        }
+
+        function iniciarEncontroGarca() {
+            faseAtual = faseGarca;
+            pedras = [];
+            libelulas.length = 0;
+            peixeBranco.active = false;
+            modoEntradaAutonoma = false;
+            bloqueioCapitulo = false;
+            limparControles();
+            document.getElementById('hint').classList.remove('show');
+            document.getElementById('chapter-overlay').classList.remove('show');
+            peixe.x = canvas.width * 0.5;
+            peixe.y = canvas.height * 0.72;
+            peixe.velocidade = 0;
+            peixe.angulo = -Math.PI / 2;
+            peixe.init();
+            garca = { etapa: 'encontro', quadro: 0, rasantes: 0, impulso: 0, recarga: 0, recuperacao: 0 };
+            mostrarFalaGarca('Se você perder o rastro dele, ainda vai nadar?');
+            const titulo = document.getElementById('chapter-title');
+            titulo.className = 'chapter-text';
+            document.getElementById('chapter-num').className = 'chapter-text';
+        }
+
+        function encerrarEncontroGarca() {
+            if (!garca) return;
+            garca = null;
+            botaoImpulso.hidden = true;
+            mostrarFalaGarca('');
+            creditoIntro.classList.remove('show');
+        }
+
+        function ativarImpulsoGarca() {
+            if (!garca || botaoImpulso.hidden || garca.recarga > 0) return;
+            let dx = 0;
+            let dy = 0;
+            for (const tecla of teclas) {
+                const [x, y] = direcoes.get(tecla);
+                dx += x;
+                dy += y;
+            }
+            if (cursor.pressionado) {
+                dx = cursor.x - peixe.x;
+                dy = cursor.y - peixe.y;
+            }
+            garca.anguloImpulso = Math.hypot(dx, dy) > (cursor.pressionado ? 8 : 0)
+                ? Math.atan2(dy, dx) : peixe.angulo;
+            garca.impulso = 32;
+            garca.recarga = 74;
+            botaoImpulso.setAttribute('aria-disabled', 'true');
+            botaoImpulso.setAttribute('aria-label', 'Impulso recarregando');
+            ondulas.push(new Particula(peixe.x, peixe.y, 'ondula'));
+        }
+
+        // O segundo dedo pode acionar o impulso enquanto o primeiro guia o koi.
+        botaoImpulso.onpointerdown = (evento) => {
+            if (evento.pointerType !== 'touch') return;
+            evento.preventDefault();
+            ativarImpulsoGarca();
+        };
+
+        function prepararRasante() {
+            const esquerda = garca.rasantes % 2 === 0;
+            const x = esquerda ? -0.11 : 1.11;
+            const y = [0.16, 0.72, 0.24][garca.rasantes];
+            const alvo = { x: peixe.x / canvas.width, y: peixe.y / canvas.height };
+            garca.inicio = { x, y };
+            garca.fim = { x: x + 2.15 * (alvo.x - x), y: y + 2.15 * (alvo.y - y) };
+            garca.etapa = 'aviso';
+            garca.quadro = 0;
+            garca.acertou = false;
+            if (garca.rasantes > 0) mostrarFalaGarca('');
+        }
+
+        function atualizarGarca() {
+            if (!garca) return;
+            garca.quadro++;
+            if (garca.recuperacao > 0) garca.recuperacao--;
+            if (garca.recarga > 0 && --garca.recarga === 0) {
+                botaoImpulso.setAttribute('aria-disabled', 'false');
+                botaoImpulso.setAttribute('aria-label', 'Impulso');
+            }
+
+            switch (garca.etapa) {
+                case 'encontro':
+                    if (garca.quadro < 230) break;
+                    botaoImpulso.hidden = false;
+                    botaoImpulso.setAttribute('aria-disabled', 'false');
+                    botaoImpulso.setAttribute('aria-label', 'Impulso');
+                    mostrarFalaGarca('Desvie do rasante com o impulso.');
+                    prepararRasante();
+                    break;
+                case 'aviso':
+                    if (garca.quadro < 105) break;
+                    garca.etapa = 'rasante';
+                    garca.quadro = 0;
+                    mostrarFalaGarca('');
+                    tocarSomGota(peixe.x);
+                    break;
+                case 'rasante': {
+                    const pos = posicaoRasante(garca.quadro / 82);
+                    const anterior = posicaoRasante((garca.quadro - 1) / 82);
+                    const dx = pos.x - anterior.x;
+                    const dy = pos.y - anterior.y;
+                    const t = Math.max(0, Math.min(1,
+                        ((peixe.x - anterior.x) * dx + (peixe.y - anterior.y) * dy) / (dx * dx + dy * dy)));
+                    if (!garca.acertou && Math.hypot(peixe.x - anterior.x - t * dx, peixe.y - anterior.y - t * dy) < 24) {
+                        garca.acertou = true;
+                        garca.recuperacao = 28;
+                        garca.impulso = 0;
+                        peixe.velocidade = 0;
+                        ondulas.push(new Particula(peixe.x, peixe.y, 'ondula'));
+                        tocarSomGota(peixe.x);
+                    }
+                    if (garca.quadro >= 82) {
+                        garca.rasantes++;
+                        garca.etapa = 'pausa';
+                        garca.quadro = 0;
+                    }
+                    break;
+                }
+                case 'pausa':
+                    if (garca.quadro < 85) break;
+                    if (garca.rasantes < 3) {
+                        prepararRasante();
+                    } else {
+                        garca.etapa = 'saida';
+                        garca.quadro = 0;
+                        mostrarFalaGarca('Ainda há lago para além desse rastro.');
+                    }
+                    break;
+                case 'saida':
+                    if (garca.quadro === 210) mostrarFalaGarca('');
+                    if (peixe.x < canvas.width - 29 || Math.abs(peixe.y / canvas.height - alturaSaidaGarca) > 0.13) break;
+                    garca.etapa = 'frase';
+                    garca.quadro = 0;
+                    botaoImpulso.hidden = true;
+                    limparControles();
+                    mostrarFalaGarca('');
+                    break;
+                case 'frase':
+                    if (garca.quadro === 95) {
+                        creditoIntro.textContent = 'Um nado de cada vez.';
+                        creditoIntro.classList.add('show');
+                    }
+                    if (garca.quadro === 245) creditoIntro.classList.remove('show');
+                    if (garca.quadro < 300) break;
+                    encerrarEncontroGarca();
+                    transitarParaFase7();
+                    break;
+            }
+        }
+
+        function posicaoRasante(t) {
+            const { inicio, fim } = garca;
+            return {
+                x: (inicio.x + (fim.x - inicio.x) * t) * canvas.width,
+                y: (inicio.y + (fim.y - inicio.y) * t) * canvas.height
+            };
+        }
+
+        function desenharGarca() {
+            if (!garca) return;
+            const aberta = garca.etapa === 'saida' || garca.etapa === 'frase';
+            const raio = Math.min(canvas.height * 0.32, canvas.width * 0.44);
+            ctx.save();
+            if (aberta) {
+                const x = canvas.width;
+                const y = canvas.height * alturaSaidaGarca;
+                const luz = ctx.createRadialGradient(x, y, 0, x, y, raio);
+                luz.addColorStop(0, 'rgba(143, 172, 160, 0.36)');
+                luz.addColorStop(0.45, 'rgba(100, 145, 142, 0.17)');
+                luz.addColorStop(1, 'rgba(100, 145, 142, 0)');
+                ctx.fillStyle = luz;
+                ctx.fillRect(x - raio, y - raio, raio, raio * 2);
+            }
+            if (garca.etapa === 'aviso') {
+                const inicio = posicaoRasante(0);
+                const fim = posicaoRasante(1);
+                ctx.strokeStyle = 'rgba(217, 208, 180, 0.63)';
+                ctx.lineWidth = 1.6;
+                ctx.setLineDash([10, 9]);
+                ctx.beginPath();
+                ctx.moveTo(inicio.x, inicio.y);
+                ctx.lineTo(fim.x, fim.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            if (garca.etapa === 'frase') {
+                ctx.restore();
+                return;
+            }
+
+            const voando = garca.etapa === 'rasante';
+            const onde = voando ? posicaoRasante(garca.quadro / 82)
+                : { x: canvas.width * 0.5, y: canvas.height * 0.16 };
+            const escala = Math.min(canvas.width, canvas.height) / 440;
+            const asa = voando ? 1 + 0.22 * Math.sin(garca.quadro * 0.19) : 0.60;
+            ctx.translate(onde.x, onde.y);
+            ctx.scale(escala, escala);
+            if (voando) {
+                const vetor = posicaoRasante(1);
+                const origem = posicaoRasante(0);
+                ctx.rotate(Math.atan2(vetor.y - origem.y, vetor.x - origem.x));
+            } else {
+                ctx.rotate(Math.PI / 2);
+                if (aberta) ctx.globalAlpha = 0.48;
+            }
+
+            function face(cor, ...pontos) {
+                ctx.fillStyle = cor;
+                ctx.strokeStyle = 'rgba(34, 48, 57, 0.72)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.moveTo(...pontos[0]);
+                for (const ponto of pontos.slice(1)) ctx.lineTo(...ponto);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            for (const lado of [-1, 1]) {
+                const dobra = [6, 49 * lado * asa];
+                const ponta = [-28, 95 * lado * asa];
+                face('#aebbc0', [2, 8 * lado], dobra, ponta, [-19, 35 * lado * asa]);
+                face('#718894', [-12, 6 * lado], [-19, 35 * lado * asa], dobra);
+                face('#d1d6d2', dobra, [9, 30 * lado * asa], ponta);
+                face('#617783', [-19, 35 * lado * asa], ponta, [-34, 60 * lado * asa]);
+            }
+            face('#8a9ba1', [-37, 0], [-12, 11], [11, 0], [-12, -11]);
+            face('#cdd5d2', [-12, -11], [14, -6], [20, 0], [-12, 11]);
+            face('#e4e4d9', [10, 2], [21, -9], [40, -7], [43, 0], [28, 0], [15, 8]);
+            face('#b9aa86', [40, -7], [62, -3], [43, 0]);
+            face('#263742', [35, -7], [39, -6], [36, -3]);
+            ctx.restore();
+        }
+
         function transitarParaFase7() {
             faseAtual = 7; pedras = []; libelulas.length = 0; escalaCinza = null; timerFaseSolidao = 0; peixeBranco.active = false;
             exibirCapitulo("Capítulo Sete", "A Solidão");
@@ -1972,7 +2268,7 @@
                 gainStreamNode.gain.exponentialRampToValueAtTime(0.002, audioCtx.currentTime + 2.0);
             }
 
-            const hint = document.getElementById('hint'); hint.innerText = "Solidão absoluta. Nada sobrou...";
+            const hint = document.getElementById('hint'); hint.innerText = "O rastro se perdeu. A água ainda guarda alguma coisa.";
             hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 4000);
         }
 
@@ -2019,6 +2315,7 @@
             const decorrido = agora - ultimoQuadro;
             if (decorrido < intervaloQuadro - 0.5) return;
             ultimoQuadro = agora - Math.max(0, decorrido - intervaloQuadro) % intervaloQuadro;
+            atualizarGarca();
             atualizarTrilhaLago();
             // Cria um fundo gradiente radial sofisticado e profundo (glowing zen pond) em vez de preto liso
             let pondGrad = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 40, canvas.width / 2, canvas.height / 2, Math.max(canvas.width, canvas.height));
@@ -2200,6 +2497,7 @@
                 } else { epilogueUI.classList.remove('show'); }
             }
 
+            desenharGarca();
             const dancaSincronizada = faseAtual === 0 || (introAtiva && quadroIntro >= 0);
             if (dancaSincronizada) atualizarAbertura();
 
@@ -2282,6 +2580,11 @@
         }
         window.addEventListener('keydown', (evento) => {
             const tecla = evento.key.toLowerCase();
+            if (tecla === ' ' && garca && !botaoImpulso.hidden && !evento.altKey && !evento.ctrlKey && !evento.metaKey) {
+                evento.preventDefault();
+                if (!evento.repeat) ativarImpulsoGarca();
+                return;
+            }
             if (faseAtual === 0 || introAtiva || fechandoFase2 || !direcoes.has(tecla) || evento.altKey || evento.ctrlKey || evento.metaKey) return;
             evento.preventDefault();
             teclas.add(tecla);
