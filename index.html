@@ -566,20 +566,23 @@
         let fechandoFase2 = false;
 
         const labirinto = [
-            '#.###########',
-            '#.#.........#',
-            '#.#.###.###.#',
-            '#...#...#...#',
-            '#.###.###.###',
-            '#.#.#...#.#.#',
-            '#.#.###.#.#.#',
-            '#.#...#.#...#',
-            '#.#.###.###.#',
+            '#########.###',
+            '#.........#.#',
+            '#.#.#####.#.#',
+            '#.#.#.......#',
+            '###.#########',
+            '#...#.......#',
+            '#.###.#####.#',
+            '#.....#.....#',
+            '#.#####.###.#',
             '#...#...#...#',
             '#####.#######'
         ];
         const colunaEntradaLabirinto = labirinto.at(-1).indexOf('.');
         const faseGarca = 9;
+        const faseRefugio = 10;
+        let entradaLateral = false;
+        let lembrancaSalva = null;
         const falaGarca = document.getElementById('fala-garca');
         const botaoImpulso = document.getElementById('impulso-garca');
         const alturaSaidaGarca = 0.47;
@@ -602,6 +605,7 @@
         const maxIlusoes = 4;
 
         let timerRevelacaoPedras = 0;
+        const chuvaSobrePedras = [];
 
         const ondulas = [];
         const rastroPeixeList = []; 
@@ -745,6 +749,7 @@
 
         // === FUNÇÃO NARRATIVA VITAL ===
         function exibirCapitulo(num, titulo) {
+            entradaLateral = false;
             const faseDoTitulo = faseAtual;
             bloqueioCapitulo = true; 
             peixeSeMoveuFase = false; 
@@ -883,7 +888,15 @@
                 }
             },
             atualizar: function() {
-                if (garca?.etapa === 'frase') return;
+                if (garca?.etapa === 'frase' || garca?.etapa === 'reinicio') return;
+                if (entradaLateral) {
+                    this.x = Math.min(70, this.x + 1.42);
+                    this.velocidade = 1.42;
+                    this.faseOndas += 0.065;
+                    atualizarEspinha(this, 0.07);
+                    if (this.x >= 70) entradaLateral = false;
+                    return;
+                }
                 if (!this.espinha.length) this.init();
                 
                 // velScale inicializada de forma segura no topo do método para evitar ReferenceError (Temporal Dead Zone)
@@ -983,10 +996,13 @@
                     });
                 }
 
-                const margemLateral = faseAtual === 5 ? 8 : garca ? 18 : 40;
+                const margemLateral = faseAtual === 5 ? 8 : (garca || faseAtual === faseRefugio) ? 18 : 40;
                 this.x = Math.max(margemLateral, Math.min(canvas.width - margemLateral, proximoX));
                 const fundo = faseAtual === 5 ? canvas.height - tamanhoCelulaLabirinto().altura / 2 : canvas.height - 14;
-                this.y = Math.min(fundo, garca ? Math.max(18, proximoY) : proximoY);
+                this.y = Math.min(fundo, garca || faseAtual === faseRefugio ? Math.max(18, proximoY) : proximoY);
+                if (faseAtual === faseRefugio && this.x <= 19 && Math.abs(this.y / canvas.height - alturaSaidaGarca) < 0.15) {
+                    iniciarEncontroGarca(true);
+                }
 
                 // --- SISTEMA DE TRANSIÇÃO DE NÍVEIS ATUALIZADO SÍNCRONO ---
                 if (faseAtual === 1 && this.y < -40) fecharParaFase2();
@@ -1077,8 +1093,8 @@
                 }
 
                 if (this.state === "dead") {
-                    this.faseOndas += 0.005; this.angulo = Math.PI * 0.35 + Math.sin(this.faseOndas) * 0.12;
-                    atualizarEspinha(this, 0);
+                    this.faseOndas += 0.008;
+                    posarYangNoEpilogo();
                     return;
                 }
 
@@ -1403,69 +1419,35 @@
             return false;
         }
 
+        let pedrasLabirinto;
         function desenharLabirinto() {
             const { largura, altura } = tamanhoCelulaLabirinto();
-
-            function pintarFace(pontos, cor) {
-                ctx.fillStyle = cor;
-                ctx.beginPath();
-                ctx.moveTo(...pontos[0]);
-                for (const ponto of pontos.slice(1)) ctx.lineTo(...ponto);
-                ctx.closePath();
-                ctx.fill();
-            }
-
-            function rocha(x, y, rx, ry, semente, detalhe) {
-                const borda = [];
-                for (let i = 0; i < 7; i++) {
-                    const angulo = i * Math.PI * 2 / 7 + semente * 0.63;
-                    const relevo = 0.83 + ((semente * 17 + i * 13) % 19) / 100;
-                    borda.push([x + Math.cos(angulo) * rx * relevo, y + Math.sin(angulo) * ry * relevo]);
-                }
-                pintarFace(borda, '#19252c');
-                if (!detalhe) return;
-                const cume = [x - rx * 0.21, y - ry * 0.19];
-                const faces = ['#36454a', '#2b3b41', '#25343c', '#202e36', '#28383f', '#344349', '#3b4c50'];
-                for (let i = 0; i < borda.length; i++) {
-                    pintarFace([cume, borda[i], borda[(i + 1) % borda.length]], faces[(i + semente) % faces.length]);
-                }
-            }
-
-            const larguraRocha = largura * 0.54;
-            const alturaRocha = altura * 0.55;
-            ctx.save();
-            for (let linha = 0; linha < labirinto.length; linha++) {
-                for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
-                    if (labirinto[linha][coluna] !== '#') continue;
-                    const x = (coluna + 0.5) * largura;
-                    const y = (linha + 0.5) * altura;
-                    const semente = (linha * 19 + coluna * 47) % 97;
-                    // Rochas menores unem os trechos que compartilham uma parede.
-                    if (labirinto[linha][coluna + 1] === '#') {
-                        rocha(x + largura / 2, y, largura * 0.35, altura * 0.29, semente + 3, false);
-                    }
-                    if (labirinto[linha + 1]?.[coluna] === '#') {
-                        rocha(x, y + altura / 2, largura * 0.29, altura * 0.36, semente + 5, false);
-                    }
-                    rocha(x, y, larguraRocha, alturaRocha, semente, false);
-                }
-            }
-
-            for (let linha = 0; linha < labirinto.length; linha++) {
-                for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
-                    if (labirinto[linha][coluna] !== '#') continue;
-                    const semente = (linha * 19 + coluna * 47) % 97;
-                    const x = (coluna + 0.5 + ((semente % 7) - 3) * 0.023) * largura;
-                    const y = (linha + 0.5 + ((semente % 9) - 4) * 0.02) * altura;
-                    rocha(x, y, larguraRocha * (0.82 + (semente % 6) * 0.032),
-                        alturaRocha * (0.81 + (semente % 8) * 0.026), semente, true);
-                    if (semente % 4 === 0) {
-                        rocha(x + largura * 0.22, y + altura * 0.20,
-                            largura * 0.17, altura * 0.18, semente + 11, true);
+            if (!pedrasLabirinto) {
+                pedrasLabirinto = [];
+                for (let linha = 0; linha < labirinto.length; linha++) {
+                    for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
+                        if (labirinto[linha][coluna] !== '#') continue;
+                        const pedra = criarPedraPoligonal(0, 0, 17 + Math.random() * 2.5, '#28353b');
+                        const x = coluna + 0.5 + (Math.random() - 0.5) * 0.10;
+                        const y = linha + 0.5 + (Math.random() - 0.5) * 0.10;
+                        pedrasLabirinto.push({ pedra, x, y });
+                        if (labirinto[linha][coluna + 1] === '#') {
+                            pedrasLabirinto.push({ pedra: criarPedraPoligonal(0, 0, 10, '#263239'), x: coluna + 1, y });
+                        }
+                        if (labirinto[linha + 1]?.[coluna] === '#') {
+                            pedrasLabirinto.push({ pedra: criarPedraPoligonal(0, 0, 10, '#263239'), x, y: linha + 1 });
+                        }
                     }
                 }
+                pedrasLabirinto.sort((a, b) => a.pedra.raio - b.pedra.raio);
             }
-            ctx.restore();
+            for (const { pedra, x, y } of pedrasLabirinto) {
+                ctx.save();
+                ctx.translate(x * largura, y * altura);
+                ctx.scale(largura / 34, altura / 34);
+                desenharPedra(pedra, 0.72, 0.22, 9);
+                ctx.restore();
+            }
         }
 
         // === DEFINE E DECLARA A FUNÇÃO DE RENDERIZAR OS DIÁLOGOS ===
@@ -1514,10 +1496,12 @@
                 return;
             }
             if (faseAtual === 0 || faseAtual === 1 || faseAtual === 3 || faseAtual === 7 || faseAtual === 8) return;
-            pedras.forEach(pedra => {
-                if (!pedra || !pedra.pontos) return;
+            pedras.forEach(pedra => desenharPedra(pedra));
+        }
+
+        function desenharPedra(pedra, espessura = 1.5, brilho = 0.4, sombra = 18) {
                 ctx.save();
-                ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'; ctx.shadowBlur = 18; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 8;
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.45)'; ctx.shadowBlur = sombra; ctx.shadowOffsetX = 5; ctx.shadowOffsetY = 8;
                 ctx.fillStyle = pedra.cor;
                 ctx.beginPath();
                 
@@ -1534,9 +1518,8 @@
                     }
                     ctx.closePath(); ctx.fill();
                 }
-                ctx.shadowColor = 'transparent'; ctx.strokeStyle = 'rgba(200, 200, 200, 0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+                ctx.shadowColor = 'transparent'; ctx.strokeStyle = 'rgba(200, 200, 200, ' + brilho + ')'; ctx.lineWidth = espessura; ctx.stroke();
                 ctx.restore();
-            });
         }
 
         // --- DEFINIÇÃO DO ARRASTO DE ÁGUA SÍNCRONO (PARTÍCULAS) ---
@@ -1651,7 +1634,9 @@
                 ctx.beginPath(); ctx.arc(rCabeca * 0.3, 0, 3.2, 0, Math.PI * 2); ctx.stroke();
                 const desenharOlho = (lado) => { 
                     ctx.beginPath(); ctx.arc(rCabeca * 0.1, rCabeca * 0.5 * lado, 2.5, 0, Math.PI * 2); ctx.stroke(); 
-                    ctx.fillStyle = '#1c1c1c'; ctx.beginPath(); ctx.arc(rCabeca * 0.1, rCabeca * 0.5 * lado, 1.2, 0, Math.PI * 2); ctx.fill(); 
+                    if (k !== peixeBranco) {
+                        ctx.fillStyle = '#1c1c1c'; ctx.beginPath(); ctx.arc(rCabeca * 0.1, rCabeca * 0.5 * lado, 1.2, 0, Math.PI * 2); ctx.fill();
+                    } 
                 };
                 desenharOlho(-1); desenharOlho(1); ctx.restore();
             }
@@ -1797,6 +1782,8 @@
 
         function retornarAoMenu() {
             encerrarEncontroGarca();
+            lembrancaSalva = null;
+            entradaLateral = false;
             limparControles();
             introAtiva = false;
             creditoIntro.classList.remove('show');
@@ -2002,6 +1989,7 @@
             peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
             gerarPedrasFase6();
             timerRevelacaoPedras = 0;
+            chuvaSobrePedras.length = 0;
 
             if (gainWindNode && gainStreamNode && audioCtx) {
                 gainWindNode.gain.exponentialRampToValueAtTime(0.03, audioCtx.currentTime + 1.5);
@@ -2019,7 +2007,7 @@
             falaGarca.hidden = !texto;
         }
 
-        function iniciarEncontroGarca() {
+        function iniciarEncontroGarca(voltando = false) {
             faseAtual = faseGarca;
             pedras = [];
             libelulas.length = 0;
@@ -2029,13 +2017,19 @@
             limparControles();
             document.getElementById('hint').classList.remove('show');
             document.getElementById('chapter-overlay').classList.remove('show');
-            peixe.x = canvas.width * 0.5;
-            peixe.y = canvas.height * 0.72;
+            peixe.x = canvas.width * (voltando ? 0.85 : 0.5);
+            peixe.y = canvas.height * (voltando ? alturaSaidaGarca : 0.72);
             peixe.velocidade = 0;
             peixe.angulo = -Math.PI / 2;
             peixe.init();
-            garca = { etapa: 'encontro', quadro: 0, rasantes: 0, impulso: 0, recarga: 0, recuperacao: 0 };
-            mostrarFalaGarca('Se você perder o rastro dele, ainda vai nadar?');
+            garca = { etapa: voltando ? 'saida' : 'encontro', quadro: 0, rasantes: voltando ? 3 : 0,
+                impulso: 0, recarga: 0, recuperacao: 0, acertos: 0 };
+            botaoImpulso.hidden = !voltando;
+            if (voltando) {
+                botaoImpulso.setAttribute('aria-disabled', 'false');
+                botaoImpulso.setAttribute('aria-label', 'Impulso');
+            }
+            mostrarFalaGarca(voltando ? '' : 'Se você perder o rastro dele, ainda vai nadar?');
             const titulo = document.getElementById('chapter-title');
             titulo.className = 'chapter-text';
             document.getElementById('chapter-num').className = 'chapter-text';
@@ -2125,11 +2119,20 @@
                         ((peixe.x - anterior.x) * dx + (peixe.y - anterior.y) * dy) / (dx * dx + dy * dy)));
                     if (!garca.acertou && Math.hypot(peixe.x - anterior.x - t * dx, peixe.y - anterior.y - t * dy) < 24) {
                         garca.acertou = true;
+                        garca.acertos++;
                         garca.recuperacao = 28;
                         garca.impulso = 0;
                         peixe.velocidade = 0;
                         ondulas.push(new Particula(peixe.x, peixe.y, 'ondula'));
                         tocarSomGota(peixe.x);
+                        if (garca.acertos === 3) {
+                            garca.etapa = 'reinicio';
+                            garca.quadro = 0;
+                            botaoImpulso.hidden = true;
+                            limparControles();
+                            mostrarFalaGarca('A água ainda guarda uma lembrança.');
+                            break;
+                        }
                     }
                     if (garca.quadro >= 82) {
                         garca.rasantes++;
@@ -2148,9 +2151,16 @@
                         mostrarFalaGarca('Ainda há lago para além desse rastro.');
                     }
                     break;
+                case 'reinicio':
+                    if (garca.quadro >= 110) retornarALembranca();
+                    break;
                 case 'saida':
                     if (garca.quadro === 210) mostrarFalaGarca('');
-                    if (peixe.x < canvas.width - 29 || Math.abs(peixe.y / canvas.height - alturaSaidaGarca) > 0.13) break;
+                    if (peixe.x >= canvas.width - 29 && Math.abs(peixe.y / canvas.height - alturaSaidaGarca) <= 0.13) {
+                        entrarRefugio();
+                        break;
+                    }
+                    if (peixe.y > 22 || Math.abs(peixe.x / canvas.width - 0.5) > 0.18) break;
                     garca.etapa = 'frase';
                     garca.quadro = 0;
                     botaoImpulso.hidden = true;
@@ -2165,7 +2175,7 @@
                     if (garca.quadro === 245) creditoIntro.classList.remove('show');
                     if (garca.quadro < 300) break;
                     encerrarEncontroGarca();
-                    transitarParaFase7();
+                    transitarParaFase7(true);
                     break;
             }
         }
@@ -2178,87 +2188,181 @@
             };
         }
 
-        function desenharGarca() {
-            if (!garca) return;
-            const aberta = garca.etapa === 'saida' || garca.etapa === 'frase';
-            const raio = Math.min(canvas.height * 0.32, canvas.width * 0.44);
+        const pousoGarca = criarPedraPoligonal(0, 0, 35, '#425057');
+
+        function pintarGarca(x, y, angulo, escala, voo, reflexo = false) {
             ctx.save();
-            if (aberta) {
-                const x = canvas.width;
-                const y = canvas.height * alturaSaidaGarca;
-                const luz = ctx.createRadialGradient(x, y, 0, x, y, raio);
-                luz.addColorStop(0, 'rgba(143, 172, 160, 0.36)');
-                luz.addColorStop(0.45, 'rgba(100, 145, 142, 0.17)');
-                luz.addColorStop(1, 'rgba(100, 145, 142, 0)');
-                ctx.fillStyle = luz;
-                ctx.fillRect(x - raio, y - raio, raio, raio * 2);
-            }
-            if (garca.etapa === 'aviso') {
-                const inicio = posicaoRasante(0);
-                const fim = posicaoRasante(1);
-                ctx.strokeStyle = 'rgba(217, 208, 180, 0.63)';
-                ctx.lineWidth = 1.6;
-                ctx.setLineDash([10, 9]);
-                ctx.beginPath();
-                ctx.moveTo(inicio.x, inicio.y);
-                ctx.lineTo(fim.x, fim.y);
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
-            if (garca.etapa === 'frase') {
-                ctx.restore();
-                return;
-            }
-
-            const voando = garca.etapa === 'rasante';
-            const onde = voando ? posicaoRasante(garca.quadro / 82)
-                : { x: canvas.width * 0.5, y: canvas.height * 0.16 };
-            const escala = Math.min(canvas.width, canvas.height) / 440;
-            const asa = voando ? 1 + 0.22 * Math.sin(garca.quadro * 0.19) : 0.60;
-            ctx.translate(onde.x, onde.y);
-            ctx.scale(escala, escala);
-            if (voando) {
-                const vetor = posicaoRasante(1);
-                const origem = posicaoRasante(0);
-                ctx.rotate(Math.atan2(vetor.y - origem.y, vetor.x - origem.x));
-            } else {
-                ctx.rotate(Math.PI / 2);
-                if (aberta) ctx.globalAlpha = 0.48;
-            }
-
-            function face(cor, ...pontos) {
+            ctx.translate(x, y);
+            ctx.rotate(angulo);
+            ctx.scale(escala, reflexo ? escala * 0.72 : escala);
+            const abertura = voo ? 1 + Math.sin(ultimoQuadro * 0.011) * 0.15 : 0.34;
+            const luz = (y1, y2, claro, escuro) => {
+                const cor = ctx.createLinearGradient(-12, y1, 24, y2);
+                cor.addColorStop(0, claro);
+                cor.addColorStop(1, escuro);
+                return cor;
+            };
+            function pincel(cor, x0, y0, curvas) {
                 ctx.fillStyle = cor;
-                ctx.strokeStyle = 'rgba(34, 48, 57, 0.72)';
-                ctx.lineWidth = 0.9;
                 ctx.beginPath();
-                ctx.moveTo(...pontos[0]);
-                for (const ponto of pontos.slice(1)) ctx.lineTo(...ponto);
+                ctx.moveTo(x0, y0);
+                for (const curva of curvas) ctx.bezierCurveTo(...curva);
                 ctx.closePath();
                 ctx.fill();
+            }
+            const marfim = reflexo ? '#b6cbcb' : '#f1e9d5';
+            const cinza = reflexo ? '#6d919a' : '#71848c';
+            const ardósia = reflexo ? '#486d7d' : '#374d5c';
+
+            if (!voo) {
+                ctx.strokeStyle = '#ad9271';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-9, -5); ctx.lineTo(-25, -1); ctx.lineTo(-34, -6);
+                ctx.moveTo(-9, 5); ctx.lineTo(-24, 4); ctx.lineTo(-32, 10);
                 ctx.stroke();
             }
 
             for (const lado of [-1, 1]) {
-                const dobra = [6, 49 * lado * asa];
-                const ponta = [-28, 95 * lado * asa];
-                face('#aebbc0', [2, 8 * lado], dobra, ponta, [-19, 35 * lado * asa]);
-                face('#718894', [-12, 6 * lado], [-19, 35 * lado * asa], dobra);
-                face('#d1d6d2', dobra, [9, 30 * lado * asa], ponta);
-                face('#617783', [-19, 35 * lado * asa], ponta, [-34, 60 * lado * asa]);
+                ctx.save();
+                ctx.scale(1, lado * abertura);
+                const cor = luz(4, 94, marfim, ardósia);
+                pincel(cor, 8, 5, [[19, 22, 7, 55, -30, 86], [-23, 67, -45, 81, -40, 65],
+                    [-26, 49, -25, 25, -13, 10], [-7, 7, 1, 5, 8, 5]]);
+                for (let pena = 0; pena < 6; pena++) {
+                    const borda = 35 + pena * 8;
+                    pincel(pena % 2 ? '#9babaa' : cinza, -8 - pena * 2, 21 + pena * 3,
+                        [[-10, borda * 0.68, -21, borda * 0.9, -31 - pena * 1.3, borda],
+                        [-23, borda * 0.78, -19, borda * 0.61, -8 - pena * 2, 21 + pena * 3]]);
+                }
+                ctx.restore();
             }
-            face('#8a9ba1', [-37, 0], [-12, 11], [11, 0], [-12, -11]);
-            face('#cdd5d2', [-12, -11], [14, -6], [20, 0], [-12, 11]);
-            face('#e4e4d9', [10, 2], [21, -9], [40, -7], [43, 0], [28, 0], [15, 8]);
-            face('#b9aa86', [40, -7], [62, -3], [43, 0]);
-            face('#263742', [35, -7], [39, -6], [36, -3]);
+            pincel(luz(-11, 16, marfim, cinza), -38, 0, [[-22, -13, -1, -18, 15, -6],
+                [26, 3, 10, 16, -10, 13], [-19, 12, -30, 7, -38, 0]]);
+            pincel(luz(-14, 15, marfim, '#aebbbb'), 7, 9, [[25, 10, 28, -9, 38, -10],
+                [44, -12, 49, -9, 51, -5], [40, -2, 38, -5, 32, 3],
+                [24, 17, 16, 20, 7, 9]]);
+            pincel('#bf9b69', 49, -8, [[57, -6, 65, -4, 72, -3], [62, 0, 53, -1, 49, -4]]);
+            if (!reflexo) {
+                ctx.fillStyle = '#354556';
+                ctx.beginPath(); ctx.arc(44, -7, 1.8, 0, Math.PI * 2); ctx.fill();
+            }
             ctx.restore();
         }
 
-        function transitarParaFase7() {
+        function desenharClareiraNaAgua(x, y, raio, cor) {
+            const luz = ctx.createRadialGradient(x, y, 0, x, y, raio);
+            luz.addColorStop(0, cor);
+            luz.addColorStop(1, 'rgba(93, 144, 131, 0)');
+            ctx.fillStyle = luz;
+            ctx.fillRect(x - raio, y - raio, raio * 2, raio * 2);
+        }
+
+        function desenharGarca() {
+            const raio = Math.min(canvas.height * 0.32, canvas.width * 0.44);
+            if (faseAtual === faseRefugio) {
+                desenharClareiraNaAgua(canvas.width * 0.55, canvas.height * 0.43, raio * 1.8, 'rgba(93, 144, 131, 0.19)');
+                desenharClareiraNaAgua(0, canvas.height * alturaSaidaGarca, raio, 'rgba(143, 172, 160, 0.28)');
+                return;
+            }
+            if (!garca) return;
+            const aberta = garca.etapa === 'saida' || garca.etapa === 'frase';
+            if (aberta) {
+                desenharClareiraNaAgua(canvas.width, canvas.height * alturaSaidaGarca, raio, 'rgba(112, 153, 144, 0.28)');
+                desenharClareiraNaAgua(canvas.width / 2, 0, raio * 1.3, 'rgba(192, 191, 151, 0.32)');
+            }
+            if (garca.etapa === 'frase' || garca.etapa === 'reinicio') return;
+
+            const escala = Math.min(canvas.width, canvas.height) / 460;
+            if (garca.etapa === 'aviso' || garca.etapa === 'rasante') {
+                const aviso = garca.etapa === 'aviso';
+                const t = garca.quadro / (aviso ? 105 : 82);
+                const inicio = posicaoRasante(0);
+                const fim = posicaoRasante(1);
+                const onde = posicaoRasante(t);
+                const angulo = Math.atan2(fim.y - inicio.y, fim.x - inicio.x);
+                ctx.save();
+                ctx.globalAlpha = aviso ? 0.42 + 0.17 * Math.sin(t * Math.PI) : 0.29;
+                pintarGarca(onde.x, onde.y + Math.sin(ultimoQuadro * 0.015) * 4, angulo, escala, true, true);
+                ctx.restore();
+                if (!aviso) pintarGarca(onde.x, onde.y - 13 * escala, angulo, escala, true);
+                return;
+            }
+            if (aberta) return;
+            const x = canvas.width * 0.5;
+            const y = canvas.height * 0.18;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(escala * 1.33, escala * 0.83);
+            desenharPedra(pousoGarca);
+            ctx.restore();
+            ctx.save();
+            ctx.globalAlpha = 0.22;
+            pintarGarca(x + 7 * escala, y + 24 * escala, 0.18, escala, false, true);
+            ctx.restore();
+            pintarGarca(x + 3 * escala, y - 14 * escala, -0.32, escala * 1.1, false);
+        }
+
+        function entrarRefugio() {
+            encerrarEncontroGarca();
+            limparControles();
+            faseAtual = faseRefugio;
+            peixe.x = -24;
+            peixe.y = canvas.height * alturaSaidaGarca;
+            peixe.angulo = 0;
+            peixe.init();
+            entradaLateral = true;
+        }
+
+        function salvarLembranca() {
+            lembrancaSalva = {
+                fase: faseAtual,
+                x: escalaCinza.x / canvas.width,
+                y: escalaCinza.y / canvas.height,
+                angulo: peixe.angulo,
+                primeira: temEscamaBranca || faseAtual === 3,
+                segunda: temSegundaEscama || faseAtual === 7
+            };
+        }
+
+        function retornarALembranca() {
+            encerrarEncontroGarca();
+            limparControles();
+            if (!lembrancaSalva) {
+                iniciarEncontroGarca();
+                return;
+            }
+            const salvo = lembrancaSalva;
+            if (salvo.fase === 7) transitarParaFase7();
+            else transitarParaFase3();
+            modoEntradaAutonoma = false;
+            entradaLateral = false;
+            peixeBranco.active = false;
+            temEscamaBranca = salvo.primeira;
+            temSegundaEscama = salvo.segunda;
+            escalaCinza = null;
+            peixe.x = salvo.x * canvas.width;
+            peixe.y = salvo.y * canvas.height;
+            peixe.angulo = salvo.angulo;
+            peixe.velocidade = 0;
+            peixe.init();
+            const hint = document.getElementById('hint');
+            hint.innerText = 'Você voltou à última lembrança.';
+        }
+
+        function transitarParaFase7(vindoDaGarca = false) {
             faseAtual = 7; pedras = []; libelulas.length = 0; escalaCinza = null; timerFaseSolidao = 0; peixeBranco.active = false;
             exibirCapitulo("Capítulo Sete", "A Solidão");
 
-            peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
+            if (vindoDaGarca) {
+                modoEntradaAutonoma = false;
+                entradaLateral = true;
+                peixe.x = -26;
+                peixe.y = canvas.height * alturaSaidaGarca;
+                peixe.angulo = 0;
+                peixe.velocidade = 0;
+                peixe.init();
+            }
             const libSolitaria = new Libelula(); libSolitaria.x = canvas.width / 2; libSolitaria.y = canvas.height * 0.38;
             libSolitaria.targetX = canvas.width / 2; libSolitaria.targetY = canvas.height * 0.38; libSolitaria.velocidade = 0.4; 
             libelulas.push(libSolitaria);
@@ -2270,6 +2374,18 @@
 
             const hint = document.getElementById('hint'); hint.innerText = "O rastro se perdeu. A água ainda guarda alguma coisa.";
             hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 4000);
+        }
+
+        function posarYangNoEpilogo() {
+            const koi = peixeBranco;
+            koi.angulo = Math.PI * 0.35 + Math.sin(koi.faseOndas) * 0.035;
+            for (let i = 0; i < koi.espinha.length; i++) {
+                const segmento = koi.espinha[i];
+                const anterior = koi.espinha[i - 1];
+                segmento.angulo = koi.angulo + i * 0.075;
+                segmento.x = i === 0 ? koi.x : anterior.x - Math.cos(segmento.angulo) * koi.distSegmento;
+                segmento.y = i === 0 ? koi.y : anterior.y - Math.sin(segmento.angulo) * koi.distSegmento;
+            }
         }
 
         function transitarParaFase8() {
@@ -2292,6 +2408,7 @@
             peixeBranco.opacidade = 1;
             peixeBranco.active = true; peixeBranco.state = "dead"; peixeBranco.x = canvas.width / 2; peixeBranco.y = canvas.height * 0.28;
             peixeBranco.angulo = Math.PI * 0.35; peixeBranco.velocidade = 0; peixeBranco.init();
+            posarYangNoEpilogo();
 
             manchaSangue = { x: peixeBranco.x - 25, y: peixeBranco.y - 10, raio: 25, raioAlvo: 180, opacidade: 0.0, opacidadeAlvo: 0.45, timerSopro: 0 };
 
@@ -2336,17 +2453,16 @@
             // LÓGICA DA ECO-LOCALIZAÇÃO COM CHUVA A CADA 5 SEGUNDOS
             if (faseAtual === 6) {
                 timerRevelacaoPedras++;
-                if (timerRevelacaoPedras >= 300) { 
+                if (timerRevelacaoPedras >= 92) {
                     timerRevelacaoPedras = 0;
-                    if (pedras.length > 0) {
-                        const idxPedra = Math.floor(Math.random() * pedras.length);
-                        const pedraAlvo = pedras[idxPedra];
-                        if (pondGrad && pedraAlvo) {
-                            pedraAlvo.opacidadeRevelacao = 1.0; 
-                            ondulas.push(new Particula(pedraAlvo.x, pedraAlvo.y, 'ondula', 0, 5));
-                            tocarSomGota(pedraAlvo.x);
-                        }
-                    }
+                    const proximas = [...pedras].sort((a, b) =>
+                        Math.hypot(a.x - peixe.x, a.y - peixe.y) - Math.hypot(b.x - peixe.x, b.y - peixe.y));
+                    const alvos = [...proximas.slice(0, 4)].sort((a, b) =>
+                        (a.opacidadeRevelacao ?? 0) - (b.opacidadeRevelacao ?? 0)).slice(0, 2);
+                    const distante = proximas.slice(4).sort((a, b) =>
+                        (a.opacidadeRevelacao ?? 0) - (b.opacidadeRevelacao ?? 0))[0];
+                    if (distante) alvos.push(distante);
+                    alvos.forEach((pedra, i) => chuvaSobrePedras.push({ pedra, tempo: 15 + i * 5, sonora: i === 0 }));
                 }
 
                 ctx.save(); ctx.fillStyle = 'rgba(8, 11, 16, 0.58)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -2362,9 +2478,28 @@
                 }
                 ctx.restore();
 
+                for (let i = chuvaSobrePedras.length - 1; i >= 0; i--) {
+                    const gota = chuvaSobrePedras[i];
+                    const { pedra } = gota;
+                    const distancia = --gota.tempo * 7;
+                    if (gota.tempo > 0) {
+                        ctx.strokeStyle = 'rgba(190, 213, 222, 0.42)';
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(pedra.x, pedra.y - distancia - 11);
+                        ctx.lineTo(pedra.x, pedra.y - distancia);
+                        ctx.stroke();
+                    } else {
+                        pedra.opacidadeRevelacao = 1;
+                        ondulas.push(new Particula(pedra.x, pedra.y, 'ondula', 0, 5));
+                        if (gota.sonora) tocarSomGota(pedra.x);
+                        chuvaSobrePedras.splice(i, 1);
+                    }
+                }
+
                 pedras.forEach(pedra => {
                     if (pedra.opacidadeRevelacao > 0) {
-                        pedra.opacidadeRevelacao = Math.max(0, pedra.opacidadeRevelacao - 0.0035); 
+                        pedra.opacidadeRevelacao = Math.max(0, pedra.opacidadeRevelacao - 0.0045); 
                         ctx.save(); ctx.globalAlpha = pedra.opacidadeRevelacao;
                         ctx.shadowColor = 'rgba(255, 255, 255, 0.25)'; ctx.shadowBlur = 20;
                         ctx.fillStyle = 'rgba(120, 125, 130, 0.6)'; ctx.beginPath();
@@ -2387,6 +2522,7 @@
                 if (peixe && Math.hypot(peixe.x - escalaCinza.x, peixe.y - escalaCinza.y) < 25) {
                     tocarAcordeEscama(escalaCinza.x);
                     for (let p = 0; p < 15; p++) { const ang = Math.random() * Math.PI * 2; const velDist = 12 + Math.random() * 20; ondulas.push(new Particula(escalaCinza.x + Math.cos(ang) * velDist, escalaCinza.y + Math.sin(ang) * velDist, 'ondula', ang)); }
+                    salvarLembranca();
                     escalaCinza = null; temEscamaBranca = true; document.getElementById('item-scale').classList.add('visible');
                     const hint = document.getElementById('hint'); hint.innerText = "A primeira lembrança foi guardada. Siga para o topo."; hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 4000);
                 }
@@ -2403,6 +2539,7 @@
                 if (peixe && Math.hypot(peixe.x - escalaCinza.x, peixe.y - escalaCinza.y) < 25) {
                     tocarAcordeEscama(escalaCinza.x);
                     for (let p = 0; p < 15; p++) { const ang = Math.random() * Math.PI * 2; const velDist = 12 + Math.random() * 20; ondulas.push(new Particula(escalaCinza.x + Math.cos(ang) * velDist, escalaCinza.y + Math.sin(ang) * velDist, 'ondula', ang)); }
+                    salvarLembranca();
                     escalaCinza = null; temSegundaEscama = true; document.getElementById('item-scale-2').classList.add('visible');
                     const hint = document.getElementById('hint'); hint.innerText = "A última lembrança foi guardada. Siga para o topo."; hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 4000);
                 }
