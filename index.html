@@ -774,8 +774,9 @@
                 const onda = Math.sin(koi.faseOndas - i * 0.56) * amplitude * proporcao;
                 const junta = atraso + onda - anterior.angulo;
                 const curva = Math.atan2(Math.sin(junta), Math.cos(junta));
-                const limite = 0.22 + proporcao * 0.28;
-                atual.angulo = anterior.angulo + Math.max(-limite, Math.min(limite, curva));
+                const limite = 0.105 + proporcao * 0.105;
+                const dobra = Math.max(-limite, Math.min(limite, curva));
+                atual.angulo = anterior.angulo + dobra;
                 atual.x = anterior.x - Math.cos(atual.angulo) * koi.distSegmento;
                 atual.y = anterior.y - Math.sin(atual.angulo) * koi.distSegmento;
             }
@@ -825,10 +826,11 @@
         // === OBJETOS PEIXE YIN E YANG ===
         let peixe = {
             espinha: [], numSegmentos: 10, distSegmento: 10, x: canvas.width / 2, y: canvas.height / 2,
-            angulo: 0, velocidade: 0, maxVelocidade: 1.5, aceleracao: 0.034, desaceleracao: 0.008, friccao: 0.94,
+            angulo: 0, velocidade: 0, maxVelocidade: 1.22, aceleracao: 0.028, desaceleracao: 0.006, friccao: 0.95, giro: 0,
             faseOndas: 0, invulnTimer: 0,
             init: function() {
                 this.espinha = [];
+                this.giro = 0;
                 for (let i = 0; i < this.numSegmentos; i++) {
                     this.espinha.push({ x: this.x - Math.cos(this.angulo) * i * this.distSegmento, y: this.y - Math.sin(this.angulo) * i * this.distSegmento, angulo: this.angulo });
                 }
@@ -877,14 +879,17 @@
                 if (this.invulnTimer > 0) this.invulnTimer--;
 
                 let alinhamento = 1;
+                let giroAlvo = 0;
                 if (guiando && distancia > 5) {
                     let diff = Math.atan2(dy, dx) - this.angulo;
                     while (diff < -Math.PI) diff += Math.PI * 2;
                     while (diff > Math.PI) diff -= Math.PI * 2;
-                    this.angulo += Math.max(-0.065, Math.min(0.065, diff * 0.095)) * velScale;
-                    alinhamento = 0.2 + 0.8 * Math.max(0, Math.cos(diff));
+                    giroAlvo = Math.max(-0.049, Math.min(0.049, diff * 0.075));
+                    alinhamento = 0.08 + 0.92 * Math.max(0, Math.cos(diff));
                 }
 
+                this.giro += (giroAlvo - this.giro) * 0.17;
+                this.angulo += this.giro * velScale;
                 let maxVel = this.maxVelocidade;
                 let acLocal = this.aceleracao;
                 if (faseAtual === 6) { maxVel = 0.62; acLocal = 0.007; }
@@ -952,7 +957,7 @@
                 }
                 else if (faseAtual === 8 && this.y < -40) retornarAoMenu();
 
-                atualizarEspinha(this, 0.08 + 0.10 * Math.min(1, this.velocidade));
+                atualizarEspinha(this, 0.025 + 0.045 * Math.min(1, this.velocidade));
             },
             desenhar: function() {
                 let fill = 'rgba(20, 20, 20, 0.65)'; let stroke = 'rgba(90, 95, 100, 0.9)'; let detail = 'rgba(110, 115, 120, 0.4)';
@@ -1345,17 +1350,64 @@
 
         function desenharLabirinto() {
             const { largura, altura } = tamanhoCelulaLabirinto();
+
+            function pintarFace(pontos, cor) {
+                ctx.fillStyle = cor;
+                ctx.beginPath();
+                ctx.moveTo(...pontos[0]);
+                for (const ponto of pontos.slice(1)) ctx.lineTo(...ponto);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            function rocha(x, y, rx, ry, semente, detalhe) {
+                const borda = [];
+                for (let i = 0; i < 7; i++) {
+                    const angulo = i * Math.PI * 2 / 7 + semente * 0.63;
+                    const relevo = 0.83 + ((semente * 17 + i * 13) % 19) / 100;
+                    borda.push([x + Math.cos(angulo) * rx * relevo, y + Math.sin(angulo) * ry * relevo]);
+                }
+                pintarFace(borda, '#19252c');
+                if (!detalhe) return;
+                const cume = [x - rx * 0.21, y - ry * 0.19];
+                const faces = ['#36454a', '#2b3b41', '#25343c', '#202e36', '#28383f', '#344349', '#3b4c50'];
+                for (let i = 0; i < borda.length; i++) {
+                    pintarFace([cume, borda[i], borda[(i + 1) % borda.length]], faces[(i + semente) % faces.length]);
+                }
+            }
+
+            const larguraRocha = largura * 0.54;
+            const alturaRocha = altura * 0.55;
             ctx.save();
-            ctx.lineWidth = 0.8;
-            ctx.strokeStyle = 'rgba(154, 170, 160, 0.24)';
             for (let linha = 0; linha < labirinto.length; linha++) {
                 for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
                     if (labirinto[linha][coluna] !== '#') continue;
-                    ctx.fillStyle = ['#253034', '#293537', '#222d32'][(linha * 7 + coluna * 11) % 3];
-                    ctx.beginPath();
-                    ctx.roundRect(coluna * largura + 1, linha * altura + 1, largura - 2, altura - 2, 5);
-                    ctx.fill();
-                    ctx.stroke();
+                    const x = (coluna + 0.5) * largura;
+                    const y = (linha + 0.5) * altura;
+                    const semente = (linha * 19 + coluna * 47) % 97;
+                    // Rochas menores unem os trechos que compartilham uma parede.
+                    if (labirinto[linha][coluna + 1] === '#') {
+                        rocha(x + largura / 2, y, largura * 0.35, altura * 0.29, semente + 3, false);
+                    }
+                    if (labirinto[linha + 1]?.[coluna] === '#') {
+                        rocha(x, y + altura / 2, largura * 0.29, altura * 0.36, semente + 5, false);
+                    }
+                    rocha(x, y, larguraRocha, alturaRocha, semente, false);
+                }
+            }
+
+            for (let linha = 0; linha < labirinto.length; linha++) {
+                for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
+                    if (labirinto[linha][coluna] !== '#') continue;
+                    const semente = (linha * 19 + coluna * 47) % 97;
+                    const x = (coluna + 0.5 + ((semente % 7) - 3) * 0.023) * largura;
+                    const y = (linha + 0.5 + ((semente % 9) - 4) * 0.02) * altura;
+                    rocha(x, y, larguraRocha * (0.82 + (semente % 6) * 0.032),
+                        alturaRocha * (0.81 + (semente % 8) * 0.026), semente, true);
+                    if (semente % 4 === 0) {
+                        rocha(x + largura * 0.22, y + altura * 0.20,
+                            largura * 0.17, altura * 0.18, semente + 11, true);
+                    }
                 }
             }
             ctx.restore();
@@ -1498,7 +1550,7 @@
             if (caudaPonta) {
                 ctx.save(); ctx.fillStyle = fill; ctx.strokeStyle = stroke; ctx.lineWidth = 1.5;
                 const angCauda = caudaPonta.angulo + Math.PI;
-                const swing = Math.sin(k.faseOndas) * 15;
+                const swing = Math.sin(k.faseOndas) * 9;
                 const sX = Math.cos(angCauda + Math.PI / 2) * swing;
                 const sY = Math.sin(angCauda + Math.PI / 2) * swing;
 
@@ -1613,56 +1665,52 @@
             if (faseAtual !== 4) return;
             const tam = sapo.tamanhoSapo;
             const salto = Math.max(0, Math.sin(sapo.progress * Math.PI));
+            const papel = lado === 'esquerdo'
+                ? ['#a8b8b7', '#829a9b', '#526a70', '#c9d3cc']
+                : ['#bfb9a9', '#9e9a91', '#676a6a', '#ded6c3'];
 
             ctx.save();
-            ctx.fillStyle = `rgba(0, 0, 0, ${0.35 * Math.max(0, 1 - sapo.faseAr / 45)})`;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
             ctx.beginPath();
-            ctx.ellipse(sapo.x, sapo.y + 2, tam * (1 + salto * 0.2), tam * 0.55, 0, 0, Math.PI * 2);
+            ctx.ellipse(sapo.x, sapo.y + 2, tam * 1.1, tam * 0.52, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.translate(sapo.x, sapo.y - sapo.faseAr);
             ctx.rotate(lado === 'esquerdo' ? -Math.PI / 4 : -Math.PI * 0.75);
-            ctx.scale(tam, tam);
-            ctx.lineWidth = 0.055;
-            ctx.lineCap = 'round';
-            ctx.strokeStyle = '#95a796';
+            ctx.scale(tam * 1.1, tam * 1.1);
+            ctx.lineWidth = 0.038;
 
-            function elipse(x, y, rx, ry, angulo, cor, contorno = true) {
+            function dobra(cor, ...pontos) {
                 ctx.fillStyle = cor;
+                ctx.strokeStyle = 'rgba(26, 39, 46, 0.62)';
                 ctx.beginPath();
-                ctx.ellipse(x, y, rx, ry, angulo, 0, Math.PI * 2);
+                ctx.moveTo(...pontos[0]);
+                for (const ponto of pontos.slice(1)) ctx.lineTo(...ponto);
+                ctx.closePath();
                 ctx.fill();
-                if (contorno) ctx.stroke();
-            }
-
-            for (const ladoPata of [-1, 1]) {
-                elipse(-0.51 - salto * 0.22, ladoPata * 0.54, 0.53, 0.28, -ladoPata * (0.55 + salto * 0.35), '#465b4e');
-                elipse(0.49, ladoPata * 0.62, 0.26, 0.12, ladoPata * 0.4, '#637966');
-                ctx.beginPath();
-                ctx.moveTo(0.59, ladoPata * 0.65);
-                ctx.lineTo(0.76, ladoPata * 0.69);
-                ctx.moveTo(0.58, ladoPata * 0.69);
-                ctx.lineTo(0.72, ladoPata * 0.76);
                 ctx.stroke();
             }
 
-            const lombo = ctx.createLinearGradient(-0.8, 0.5, 0.7, -0.5);
-            lombo.addColorStop(0, '#344742');
-            lombo.addColorStop(0.55, '#617b65');
-            lombo.addColorStop(1, '#8da38a');
-            elipse(-0.19, 0, 0.71 + salto * 0.14, 0.55 - salto * 0.08, 0, lombo);
-            elipse(0.40, 0, 0.55, 0.49, 0, '#6d866e');
-            for (const ladoOlho of [-1, 1]) {
-                elipse(0.34, ladoOlho * 0.24, 0.19, 0.14, ladoOlho * 0.2, '#aeb991');
-                elipse(0.43, ladoOlho * 0.25, 0.13, 0.065, 0, '#26342d', false);
-                elipse(0.47, ladoOlho * 0.27, 0.035, 0.026, 0, '#e1e9cc', false);
-                elipse(-0.43, ladoOlho * 0.24, 0.13, 0.085, 0.25, '#455f50', false);
-                elipse(-0.16, ladoOlho * 0.34, 0.07, 0.055, 0, '#455f50', false);
+            for (const sinal of [-1, 1]) {
+                const joelho = [-0.72 - salto * 0.23, 0.91 * sinal];
+                const ponta = [-1.16 - salto * 0.33, 0.52 * sinal];
+                const quadril = [-0.38, 0.39 * sinal];
+                dobra(papel[2], quadril, joelho, ponta, [-0.65, 0.13 * sinal]);
+                dobra(papel[1], quadril, joelho, [-0.87 - salto * 0.26, 0.62 * sinal]);
+                dobra(papel[2], [0.24, 0.32 * sinal], [0.68, 0.56 * sinal],
+                    [0.48, 0.72 * sinal], [0.05, 0.48 * sinal]);
             }
-            ctx.strokeStyle = '#364d43';
-            ctx.beginPath();
-            ctx.moveTo(0.74, -0.32);
-            ctx.quadraticCurveTo(1.02, 0, 0.74, 0.32);
-            ctx.stroke();
+
+            const vinco = [-0.22, 0];
+            const dorso = [-0.88 - salto * 0.11, 0];
+            const focinho = [0.96, 0];
+            for (const sinal of [-1, 1]) {
+                const asa = [-0.43, 0.57 * sinal];
+                const ombro = [0.32, 0.51 * sinal];
+                dobra(papel[sinal === -1 ? 0 : 1], dorso, asa, vinco);
+                dobra(papel[sinal === -1 ? 1 : 2], asa, ombro, vinco);
+                dobra(papel[sinal === -1 ? 3 : 0], vinco, ombro, focinho);
+                dobra(papel[2], [0.46, 0.24 * sinal], [0.60, 0.36 * sinal], [0.75, 0.18 * sinal]);
+            }
             ctx.restore();
         }
 
@@ -1979,7 +2027,7 @@
             ctx.fillStyle = pondGrad;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            if (faseAtual === 6) { canvas.style.filter = "blur(1.6px) grayscale(85%) contrast(90%)"; } 
+            if (faseAtual === 6) { canvas.style.filter = "blur(0.35px) grayscale(77%)"; } 
             else if (faseAtual === 7) { canvas.style.filter = "grayscale(95%) contrast(85%)"; } 
             else { canvas.style.filter = "none"; }
 
@@ -2004,20 +2052,22 @@
                     }
                 }
 
-                ctx.save(); ctx.fillStyle = 'rgba(8, 8, 8, 0.985)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.save(); ctx.fillStyle = 'rgba(8, 11, 16, 0.58)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
 
                 if (peixe && peixe.espinha && peixe.espinha[0]) {
-                    const pHead = peixe.espinha[0]; ctx.globalCompositeOperation = 'destination-out';
-                    const oscilacaoBrilho = 110 + Math.sin(Date.now() * 0.004) * 12;
+                    const pHead = peixe.espinha[0];
+                    const oscilacaoBrilho = 150 + Math.sin(Date.now() * 0.002) * 8;
                     let gradSpot = ctx.createRadialGradient(pHead.x, pHead.y, 8, pHead.x, pHead.y, oscilacaoBrilho);
-                    gradSpot.addColorStop(0, 'rgba(0, 0, 0, 1.0)'); gradSpot.addColorStop(0.5, 'rgba(0, 0, 0, 0.7)'); gradSpot.addColorStop(1, 'rgba(0, 0, 0, 0.0)'); 
+                    gradSpot.addColorStop(0, 'rgba(111, 139, 154, 0.16)');
+                    gradSpot.addColorStop(0.48, 'rgba(85, 110, 126, 0.09)');
+                    gradSpot.addColorStop(1, 'rgba(85, 110, 126, 0)'); 
                     ctx.fillStyle = gradSpot; ctx.beginPath(); ctx.arc(pHead.x, pHead.y, oscilacaoBrilho, 0, Math.PI * 2); ctx.fill();
                 }
                 ctx.restore();
 
                 pedras.forEach(pedra => {
                     if (pedra.opacidadeRevelacao > 0) {
-                        pedra.opacidadeRevelacao -= 0.0035; 
+                        pedra.opacidadeRevelacao = Math.max(0, pedra.opacidadeRevelacao - 0.0035); 
                         ctx.save(); ctx.globalAlpha = pedra.opacidadeRevelacao;
                         ctx.shadowColor = 'rgba(255, 255, 255, 0.25)'; ctx.shadowBlur = 20;
                         ctx.fillStyle = 'rgba(120, 125, 130, 0.6)'; ctx.beginPath();
