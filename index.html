@@ -1226,7 +1226,7 @@
                 const FatorDeforma = 0.78 + Math.random() * 0.38; 
                 pontosDef.push({ x: Math.cos(angulo) * FatorDeforma, y: Math.sin(angulo) * FatorDeforma });
             }
-            return { x, y, raio: r, pontos: pontosDef, cor, lado };
+            return { x, y, raio: r, raioRelativo: r / Math.min(canvas.width, canvas.height), pontos: pontosDef, cor, lado };
         }
 
         function gerarPedrasFase2() {
@@ -1701,6 +1701,9 @@
             creditoIntro.classList.remove('show');
             const overlay = document.getElementById('overlay');
             const betaOverlay = document.getElementById('beta-overlay');
+            document.getElementById('poem-text').style.opacity = '';
+            epilogueUI.classList.remove('show');
+            document.getElementById('cinematic-bar').classList.remove('show');
             const instOverlay = document.getElementById('instructions-overlay');
             
             if (betaOverlay) betaOverlay.classList.remove('show');
@@ -1771,20 +1774,6 @@
             if (gainStreamNode && audioCtx) gainStreamNode.gain.setValueAtTime(0.015, audioCtx.currentTime);
         }
 
-        // === ROCHAS E AMBIENTE SÍNCRONO ===
-        function gerarPedrasFase6() {
-            pedras = [];
-            const numPedras = 16;
-            const margemExclusaoY = canvas.height * 0.65; 
-            for (let i = 0; i < numPedras; i++) {
-                const y = 110 + (i / (numPedras - 1)) * (margemExclusaoY - 140);
-                const x = canvas.width * 0.16 + Math.random() * (canvas.width * 0.68);
-                pedras.push(criarPedraPoligonal(x, y, 22 + Math.random() * 18, `rgba(22, 23, 24, 0.95)`));
-                pedras[pedras.length - 1].opacidadeRevelacao = 0;
-            }
-        }
-
-        // --- DEFINIÇÃO DA FUNÇÃO NARRATIVA DE ATUALIZAR MANCHA DE SANGUE ---
         function atualizarManchaSangue() {
             if (!manchaSangue) return;
             manchaSangue.timerSopro += 0.012;
@@ -1863,6 +1852,7 @@
             peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
             gerarPedrasFase3();
 
+            peixeBranco.opacidade = 1;
             peixeBranco.active = true; peixeBranco.state = "swimming_away"; peixeBranco.x = canvas.width / 2; peixeBranco.y = 120;
             peixeBranco.angulo = -Math.PI / 2; peixeBranco.velocidade = 1.8; peixeBranco.awayTargetX = canvas.width / 2; peixeBranco.awayTargetY = -400; peixeBranco.init();
             
@@ -1958,6 +1948,7 @@
 
             peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
 
+            peixeBranco.opacidade = 1;
             peixeBranco.active = true; peixeBranco.state = "dead"; peixeBranco.x = canvas.width / 2; peixeBranco.y = canvas.height * 0.28;
             peixeBranco.angulo = Math.PI * 0.35; peixeBranco.velocidade = 0; peixeBranco.init();
 
@@ -2145,9 +2136,12 @@
                     epilogueUI.classList.add('show');
                     if (fadeEscurecimento > 0.94 && !betaRevelado) {
                         betaRevelado = true;
+                        const epilogo = manchaSangue;
                         setTimeout(() => {
+                            if (faseAtual !== 8 || manchaSangue !== epilogo) return;
                             document.getElementById('poem-text').style.opacity = "0";
                             setTimeout(() => {
+                                if (faseAtual !== 8 || manchaSangue !== epilogo) return;
                                 const betaOverlay = document.getElementById('beta-overlay'); if (betaOverlay) betaOverlay.classList.add('show');
                                 if (gainWindNode) gainWindNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 3.0);
                                 if (gainStreamNode) gainStreamNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 3.0);
@@ -2203,8 +2197,9 @@
                     segmento.x *= escalaX;
                     segmento.y *= escalaY;
                 }
-                if (pedras.includes(objeto)) objeto.raio *= Math.min(escalaX, escalaY);
             }
+            const menorDimensao = Math.min(novaLargura, novaAltura);
+            for (const pedra of pedras) pedra.raio = pedra.raioRelativo * menorDimensao;
             canvas.width = novaLargura;
             canvas.height = novaAltura;
         }
