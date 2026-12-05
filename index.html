@@ -2175,7 +2175,7 @@
                     if (garca.quadro === 245) creditoIntro.classList.remove('show');
                     if (garca.quadro < 300) break;
                     encerrarEncontroGarca();
-                    transitarParaFase7(true);
+                    transitarParaFase7();
                     break;
             }
         }
@@ -2350,19 +2350,12 @@
             hint.innerText = 'Você voltou à última lembrança.';
         }
 
-        function transitarParaFase7(vindoDaGarca = false) {
+        function transitarParaFase7() {
             faseAtual = 7; pedras = []; libelulas.length = 0; escalaCinza = null; timerFaseSolidao = 0; peixeBranco.active = false;
             exibirCapitulo("Capítulo Sete", "A Solidão");
 
-            if (vindoDaGarca) {
-                modoEntradaAutonoma = false;
-                entradaLateral = true;
-                peixe.x = -26;
-                peixe.y = canvas.height * alturaSaidaGarca;
-                peixe.angulo = 0;
-                peixe.velocidade = 0;
-                peixe.init();
-            }
+            peixe.angulo = -Math.PI / 2;
+            peixe.init();
             const libSolitaria = new Libelula(); libSolitaria.x = canvas.width / 2; libSolitaria.y = canvas.height * 0.38;
             libSolitaria.targetX = canvas.width / 2; libSolitaria.targetY = canvas.height * 0.38; libSolitaria.velocidade = 0.4; 
             libelulas.push(libSolitaria);
