@@ -523,6 +523,20 @@
         let introAtiva = false;
         let fechandoFase2 = false;
 
+        const labirinto = [
+            '#.###########',
+            '#.#.........#',
+            '#.#.###.###.#',
+            '#...#...#...#',
+            '#.###.###.###',
+            '#.#.#...#.#.#',
+            '#.#.###.#.#.#',
+            '#.#...#.#...#',
+            '#.#.###.###.#',
+            '#...#...#...#',
+            '#####.#######'
+        ];
+        const colunaEntradaLabirinto = labirinto.at(-1).indexOf('.');
         let faseAtual = 0; // Inicia em 0 para a dança do menu
         let pedras = [];
         let manchaSangue = null; 
@@ -693,7 +707,8 @@
             if (faseAtual !== 1) {
                 modoEntradaAutonoma = true; 
                 if (peixe) {
-                    peixe.velocidade = 0; peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.init();
+                    const entradaX = faseAtual === 5 ? (colunaEntradaLabirinto + 0.5) * tamanhoCelulaLabirinto().largura : canvas.width / 2;
+                    peixe.velocidade = 0; peixe.x = entradaX; peixe.y = canvas.height + 100; peixe.init();
                 }
                 if (peixeBranco) { peixeBranco.init(); }
             } else {
@@ -810,7 +825,7 @@
         // === OBJETOS PEIXE YIN E YANG ===
         let peixe = {
             espinha: [], numSegmentos: 10, distSegmento: 10, x: canvas.width / 2, y: canvas.height / 2,
-            angulo: 0, velocidade: 0, maxVelocidade: 1.8, aceleracao: 0.025, desaceleracao: 0.015, friccao: 0.98,
+            angulo: 0, velocidade: 0, maxVelocidade: 1.5, aceleracao: 0.034, desaceleracao: 0.008, friccao: 0.94,
             faseOndas: 0, invulnTimer: 0,
             init: function() {
                 this.espinha = [];
@@ -825,7 +840,9 @@
                 let velScale = bloqueioCapitulo ? 0.25 : 1.0;
 
                 if (modoEntradaAutonoma) {
-                    const destinoEntradaY = canvas.height * 0.75;
+                    const destinoEntradaY = faseAtual === 5
+                        ? canvas.height - tamanhoCelulaLabirinto().altura / 2
+                        : canvas.height * 0.75;
                     if (this.y > destinoEntradaY) {
                         this.velocidade = 1.5; this.faseOndas += 0.1; this.y -= this.velocidade;
                     } else {
@@ -859,11 +876,13 @@
 
                 if (this.invulnTimer > 0) this.invulnTimer--;
 
+                let alinhamento = 1;
                 if (guiando && distancia > 5) {
                     let diff = Math.atan2(dy, dx) - this.angulo;
                     while (diff < -Math.PI) diff += Math.PI * 2;
                     while (diff > Math.PI) diff -= Math.PI * 2;
-                    this.angulo += diff * (guiando ? 0.14 : 0.08) * velScale;
+                    this.angulo += Math.max(-0.065, Math.min(0.065, diff * 0.095)) * velScale;
+                    alinhamento = 0.2 + 0.8 * Math.max(0, Math.cos(diff));
                 }
 
                 let maxVel = this.maxVelocidade;
@@ -871,9 +890,10 @@
                 if (faseAtual === 6) { maxVel = 0.62; acLocal = 0.007; }
 
                 if (guiando && distancia > 8) {
-                    const ritmo = Math.min(1, Math.max(0.2, (distancia - 8) / 55));
-                    const velocidadeAlvo = maxVel * ritmo * velScale;
-                    this.velocidade += Math.max(-0.12, Math.min(acLocal * 2, velocidadeAlvo - this.velocidade));
+                    const ritmo = Math.min(1, (distancia - 8) / 50);
+                    const velocidadeAlvo = maxVel * ritmo * alinhamento * velScale;
+                    const resposta = velocidadeAlvo > this.velocidade ? acLocal : 0.095;
+                    this.velocidade += (velocidadeAlvo - this.velocidade) * resposta;
                     this.faseOndas += (this.velocidade * 0.07 + 0.04) * velScale;
                     peixeSeMoveuFase = true; 
                     
@@ -888,10 +908,13 @@
                 let proximoX = this.x + Math.cos(this.angulo) * this.velocidade;
                 let proximoY = this.y + Math.sin(this.angulo) * this.velocidade;
 
-                if (faseAtual === 2 || faseAtual === 4 || faseAtual === 5 || faseAtual === 6) {
+                if (faseAtual === 5) {
+                    if (colideLabirinto(proximoX, this.y)) proximoX = this.x;
+                    if (colideLabirinto(proximoX, proximoY)) proximoY = this.y;
+                } else if (faseAtual === 2 || faseAtual === 4 || faseAtual === 6) {
                     pedras.forEach(pedra => {
                         const distPedra = Math.hypot(proximoX - pedra.x, proximoY - pedra.y);
-                        const colisaoRaio = (pedra.raio * 0.88) + (faseAtual === 5 ? 4 : 12);
+                        const colisaoRaio = pedra.raio * 0.88 + 12;
                         if (distPedra < colisaoRaio) {
                             proximoX = pedra.x + Math.cos(Math.atan2(proximoY - pedra.y, proximoX - pedra.x)) * colisaoRaio;
                             proximoY = pedra.y + Math.sin(Math.atan2(proximoY - pedra.y, proximoX - pedra.x)) * colisaoRaio;
@@ -900,8 +923,10 @@
                     });
                 }
 
-                this.x = Math.max(40, Math.min(canvas.width - 40, proximoX));
-                this.y = Math.min(canvas.height - 14, proximoY);
+                const margemLateral = faseAtual === 5 ? 8 : 40;
+                this.x = Math.max(margemLateral, Math.min(canvas.width - margemLateral, proximoX));
+                const fundo = faseAtual === 5 ? canvas.height - tamanhoCelulaLabirinto().altura / 2 : canvas.height - 14;
+                this.y = Math.min(fundo, proximoY);
 
                 // --- SISTEMA DE TRANSIÇÃO DE NÍVEIS ATUALIZADO SÍNCRONO ---
                 if (faseAtual === 1 && this.y < -40) fecharParaFase2();
@@ -1045,7 +1070,10 @@
 
         // === WEB AUDIO API: SINTETIZADOR DE KALIMBA E DRONE PROCEDIMENTAL ===
         function initAudio() {
-            if (audioIniciado) return;
+            if (audioIniciado) {
+                if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+                return;
+            }
             try {
                 audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                 
@@ -1067,7 +1095,11 @@
                 gerarSomAguaProcedimental();
 
                 audioIniciado = true;
-                document.getElementById('audio-indicator').classList.add('show');
+                const indicador = document.getElementById('audio-indicator');
+                const atualizarIndicador = () => indicador.classList.toggle('show', audioCtx.state === 'running');
+                audioCtx.addEventListener('statechange', atualizarIndicador);
+                atualizarIndicador();
+                if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
             } catch (e) { console.error("Audio API falhou:", e); }
         }
 
@@ -1151,15 +1183,31 @@
             noiseNode.connect(filter); filter.connect(gainStreamNode); noiseNode.start(0);
         }
 
+        const escalaGotas = [196, 233.08, 293.66, 311.13, 392, 466.16, 587.33, 622.25, 783.99, 932.33];
+        const melodiaLago = [[0, 2.1], [4, 1.7], [2, 2.6], [5, 1.8], [4, 3.3], [1, 2], [3, 2.5], [0, 3.8]];
+        let indiceMelodia = 0;
+        let tempoProximaNota = 0;
+
+        function atualizarTrilhaLago() {
+            if (!audioCtx || audioCtx.state !== 'running' || faseAtual === 0 || faseAtual === 8 || document.hidden) return;
+            const agora = audioCtx.currentTime;
+            if (agora < tempoProximaNota) return;
+            const [nota, intervalo] = melodiaLago[indiceMelodia];
+            tocarNotaGota(escalaGotas[nota], 0.24, 1.85, 0.07);
+            indiceMelodia = (indiceMelodia + 1) % melodiaLago.length;
+            tempoProximaNota = agora + intervalo;
+        }
+
         function tocarSomGota(customX = null) {
-            if (!audioCtx || audioCtx.state === 'suspended') return;
+            const x = customX ?? Math.random() * canvas.width;
+            const nota = Math.floor(x / canvas.width * escalaGotas.length);
+            tocarNotaGota(escalaGotas[Math.max(0, Math.min(escalaGotas.length - 1, nota))], 1, 1.2, 0.005);
+        }
+
+        function tocarNotaGota(freqBase, volume, duracao, ataque) {
+            if (!audioCtx || audioCtx.state !== 'running') return;
 
             try {
-                const escalaKalimbaZelda = [196.00, 233.08, 293.66, 311.13, 392.00, 466.16, 587.33, 622.25, 783.99, 932.33];
-                const xPos = customX !== null ? customX : (Math.random() * canvas.width);
-                const notaIdx = Math.floor((xPos / canvas.width) * escalaKalimbaZelda.length);
-                const freqBase = escalaKalimbaZelda[Math.min(escalaKalimbaZelda.length - 1, Math.max(0, notaIdx))];
-
                 const currentTime = audioCtx.currentTime;
 
                 const oscKalimba = audioCtx.createOscillator();
@@ -1173,12 +1221,12 @@
                 oscAtaque.frequency.setValueAtTime(freqBase * 2.01, currentTime);
 
                 gainKalimba.gain.setValueAtTime(0, currentTime);
-                gainKalimba.gain.linearRampToValueAtTime(0.045, currentTime + 0.005);
-                gainKalimba.gain.exponentialRampToValueAtTime(0.00001, currentTime + 1.2);
+                gainKalimba.gain.linearRampToValueAtTime(0.045 * volume, currentTime + ataque);
+                gainKalimba.gain.exponentialRampToValueAtTime(0.00001, currentTime + duracao);
 
                 gainAtaque.gain.setValueAtTime(0, currentTime);
-                gainAtaque.gain.linearRampToValueAtTime(0.015, currentTime + 0.002);
-                gainAtaque.gain.exponentialRampToValueAtTime(0.00001, currentTime + 0.08);
+                gainAtaque.gain.linearRampToValueAtTime(0.015 * volume * (ataque > 0.01 ? 0.35 : 1), currentTime + ataque);
+                gainAtaque.gain.exponentialRampToValueAtTime(0.00001, currentTime + ataque + 0.075);
 
                 const filtroKalimba = audioCtx.createBiquadFilter();
                 filtroKalimba.type = 'lowpass';
@@ -1205,8 +1253,15 @@
                 oscKalimba.start(currentTime);
                 oscAtaque.start(currentTime);
 
-                oscKalimba.stop(currentTime + 1.3);
-                oscAtaque.stop(currentTime + 0.1);
+                oscKalimba.stop(currentTime + duracao + 0.1);
+                oscAtaque.stop(currentTime + ataque + 0.09);
+                oscKalimba.onended = () => {
+                    setTimeout(() => {
+                        filtroKalimba.disconnect();
+                        delay.disconnect();
+                        feedback.disconnect();
+                    }, 2200);
+                };
             } catch (e) {}
         }
 
@@ -1266,39 +1321,44 @@
             }
         }
 
-        function gerarPedrasF5() {
-            pedras = [];
-            
-            // Reajustei o grid do labirinto para 11x9, aproximando e estreitando as distâncias das pedras
-            const colunas = 11;
-            const lines = 9;
-            const celulaW = canvas.width / colunas;
-            const celulaH = canvas.height / lines;
-            
-            // Aumentamos o raio base de colisão para que os espaços de passagem fiquem mais estreitos e difíceis
-            const rBase = Math.min(celulaW, celulaH) * 0.48;
+        function tamanhoCelulaLabirinto() {
+            return { largura: canvas.width / labirinto[0].length, altura: canvas.height / labirinto.length };
+        }
 
-            const maze = [
-                [1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1], 
-                [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1],
-                [1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1],
-                [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1],
-                [1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1],
-                [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1],
-                [1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
-                [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-                [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1]
-            ];
-
-            for (let r = 0; r < lines; r++) {
-                for (let c = 0; c < colunas; c++) {
-                    if (maze[r][c] === 1) {
-                        const x = c * celulaW + celulaW * 0.5;
-                        const y = r * celulaH + celulaH * 0.5;
-                        pedras.push(criarPedraPoligonal(x, y, rBase, `rgba(32, 34, 36, 0.94)`));
-                    }
+        function colideLabirinto(x, y) {
+            const { largura, altura } = tamanhoCelulaLabirinto();
+            const raio = Math.min(largura, altura) * 0.21;
+            const esquerda = Math.floor((x - raio) / largura);
+            const direita = Math.floor((x + raio) / largura);
+            const topo = Math.floor((y - raio) / altura);
+            const base = Math.floor((y + raio) / altura);
+            for (let linha = topo; linha <= base; linha++) {
+                // A parede superior se estende para fora da tela, exceto na saída.
+                const faixa = labirinto[Math.max(0, linha)];
+                if (!faixa) continue;
+                for (let coluna = esquerda; coluna <= direita; coluna++) {
+                    if (faixa[coluna] !== '.') return true;
                 }
             }
+            return false;
+        }
+
+        function desenharLabirinto() {
+            const { largura, altura } = tamanhoCelulaLabirinto();
+            ctx.save();
+            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = 'rgba(154, 170, 160, 0.24)';
+            for (let linha = 0; linha < labirinto.length; linha++) {
+                for (let coluna = 0; coluna < labirinto[linha].length; coluna++) {
+                    if (labirinto[linha][coluna] !== '#') continue;
+                    ctx.fillStyle = ['#253034', '#293537', '#222d32'][(linha * 7 + coluna * 11) % 3];
+                    ctx.beginPath();
+                    ctx.roundRect(coluna * largura + 1, linha * altura + 1, largura - 2, altura - 2, 5);
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
         }
 
         // === DEFINE E DECLARA A FUNÇÃO DE RENDERIZAR OS DIÁLOGOS ===
@@ -1342,6 +1402,10 @@
 
         // --- DEFINIÇÃO DA FUNÇÃO DE DESENHAR AS ROCHAS ---
         function desenharPedras() {
+            if (faseAtual === 5) {
+                desenharLabirinto();
+                return;
+            }
             if (faseAtual === 0 || faseAtual === 1 || faseAtual === 3 || faseAtual === 7 || faseAtual === 8) return;
             pedras.forEach(pedra => {
                 if (!pedra || !pedra.pontos) return;
@@ -1548,126 +1612,57 @@
         function desenharSapo(sapo, lado) {
             if (faseAtual !== 4) return;
             const tam = sapo.tamanhoSapo;
+            const salto = Math.max(0, Math.sin(sapo.progress * Math.PI));
 
             ctx.save();
-            ctx.translate(sapo.x, sapo.y);
-            ctx.scale(1, 0.45); 
-            let shadowOpacity = 0.45 * (1 - (sapo.faseAr / 40));
-            if (shadowOpacity < 0) shadowOpacity = 0;
-            let shadowSize = tam * (1 + (sapo.faseAr / 60));
-            ctx.fillStyle = `rgba(0, 0, 0, ${shadowOpacity})`;
-            ctx.beginPath(); ctx.arc(0, 0, shadowSize, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
-
-            ctx.save();
+            ctx.fillStyle = `rgba(0, 0, 0, ${0.35 * Math.max(0, 1 - sapo.faseAr / 45)})`;
+            ctx.beginPath();
+            ctx.ellipse(sapo.x, sapo.y + 2, tam * (1 + salto * 0.2), tam * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
             ctx.translate(sapo.x, sapo.y - sapo.faseAr);
-            const anguloOlhar = (lado === "esquerdo") ? -Math.PI / 4 : -Math.PI / 1.35;
-            ctx.rotate(anguloOlhar);
+            ctx.rotate(lado === 'esquerdo' ? -Math.PI / 4 : -Math.PI * 0.75);
+            ctx.scale(tam, tam);
+            ctx.lineWidth = 0.055;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#95a796';
 
-            const texturSapoEscura = "#1e2224"; 
-            const texturSapoBase = "#2d3338";   
-            const texturSapoClara = "#414b52";  
-            const corLinhaDobra = "rgba(255, 255, 255, 0.28)"; 
+            function elipse(x, y, rx, ry, angulo, cor, contorno = true) {
+                ctx.fillStyle = cor;
+                ctx.beginPath();
+                ctx.ellipse(x, y, rx, ry, angulo, 0, Math.PI * 2);
+                ctx.fill();
+                if (contorno) ctx.stroke();
+            }
 
-            ctx.strokeStyle = corLinhaDobra;
-            ctx.lineWidth = 1.0;
-            ctx.lineJoin = "miter"; 
+            for (const ladoPata of [-1, 1]) {
+                elipse(-0.51 - salto * 0.22, ladoPata * 0.54, 0.53, 0.28, -ladoPata * (0.55 + salto * 0.35), '#465b4e');
+                elipse(0.49, ladoPata * 0.62, 0.26, 0.12, ladoPata * 0.4, '#637966');
+                ctx.beginPath();
+                ctx.moveTo(0.59, ladoPata * 0.65);
+                ctx.lineTo(0.76, ladoPata * 0.69);
+                ctx.moveTo(0.58, ladoPata * 0.69);
+                ctx.lineTo(0.72, ladoPata * 0.76);
+                ctx.stroke();
+            }
 
-            const FatorBalanço = (sapo.progress < 1.0) ? 0.35 : 0.0;
-            
-            ctx.fillStyle = texturSapoEscura;
+            const lombo = ctx.createLinearGradient(-0.8, 0.5, 0.7, -0.5);
+            lombo.addColorStop(0, '#344742');
+            lombo.addColorStop(0.55, '#617b65');
+            lombo.addColorStop(1, '#8da38a');
+            elipse(-0.19, 0, 0.71 + salto * 0.14, 0.55 - salto * 0.08, 0, lombo);
+            elipse(0.40, 0, 0.55, 0.49, 0, '#6d866e');
+            for (const ladoOlho of [-1, 1]) {
+                elipse(0.34, ladoOlho * 0.24, 0.19, 0.14, ladoOlho * 0.2, '#aeb991');
+                elipse(0.43, ladoOlho * 0.25, 0.13, 0.065, 0, '#26342d', false);
+                elipse(0.47, ladoOlho * 0.27, 0.035, 0.026, 0, '#e1e9cc', false);
+                elipse(-0.43, ladoOlho * 0.24, 0.13, 0.085, 0.25, '#455f50', false);
+                elipse(-0.16, ladoOlho * 0.34, 0.07, 0.055, 0, '#455f50', false);
+            }
+            ctx.strokeStyle = '#364d43';
             ctx.beginPath();
-            ctx.moveTo(-tam * 0.4, tam * 0.3);
-            ctx.lineTo(-tam * 0.9 - FatorBalanço * 10, tam * 0.8);
-            ctx.lineTo(-tam * 1.3 - FatorBalanço * 12, tam * 0.4);
-            ctx.lineTo(-tam * 0.7 - FatorBalanço * 5, tam * 0.1);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(-tam * 0.4, -tam * 0.3);
-            ctx.lineTo(-tam * 0.9 - FatorBalanço * 10, -tam * 0.8);
-            ctx.lineTo(-tam * 1.3 - FatorBalanço * 12, -tam * 0.4);
-            ctx.lineTo(-tam * 0.7 - FatorBalanço * 5, -tam * 0.1);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoBase;
-            ctx.beginPath();
-            ctx.moveTo(tam * 0.3, tam * 0.3);
-            ctx.lineTo(tam * 0.7, tam * 0.75);
-            ctx.lineTo(tam * 0.4, tam * 0.85);
-            ctx.lineTo(tam * 0.1, tam * 0.4);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(tam * 0.3, -tam * 0.3);
-            ctx.lineTo(tam * 0.7, -tam * 0.75);
-            ctx.lineTo(tam * 0.4, -tam * 0.85);
-            ctx.lineTo(tam * 0.1, -tam * 0.4);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoBase;
-            ctx.beginPath();
-            ctx.moveTo(0, 0); 
-            ctx.lineTo(tam * 0.5, -tam * 0.6);
-            ctx.lineTo(-tam * 0.5, -tam * 0.6);
-            ctx.lineTo(-tam * 0.8, 0);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoEscura;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(tam * 0.5, tam * 0.6);
-            ctx.lineTo(-tam * 0.5, tam * 0.6);
-            ctx.lineTo(-tam * 0.8, 0);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(-tam * 0.8, 0);
-            ctx.lineTo(-tam * 0.4, tam * 0.4);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(-tam * 0.8, 0);
-            ctx.lineTo(-tam * 0.4, -tam * 0.4);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoClara;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(tam * 0.7, 0); 
-            ctx.lineTo(tam * 0.5, -tam * 0.6);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoBase;
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(tam * 0.7, 0);
-            ctx.lineTo(tam * 0.5, tam * 0.6);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = texturSapoClara;
-            ctx.beginPath();
-            ctx.moveTo(tam * 0.7, 0);
-            ctx.lineTo(tam * 0.5, -tam * 0.2);
-            ctx.lineTo(0, 0);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-            ctx.strokeStyle = "rgba(15, 15, 15, 0.4)";
-            ctx.beginPath();
-            ctx.moveTo(tam * 0.5, -tam * 0.35);
-            ctx.lineTo(tam * 0.65, -tam * 0.22);
-            ctx.lineTo(tam * 0.42, -tam * 0.15);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(tam * 0.5, tam * 0.35);
-            ctx.lineTo(tam * 0.65, tam * 0.22);
-            ctx.lineTo(tam * 0.42, tam * 0.15);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-
+            ctx.moveTo(0.74, -0.32);
+            ctx.quadraticCurveTo(1.02, 0, 0.74, 0.32);
+            ctx.stroke();
             ctx.restore();
         }
 
@@ -1692,6 +1687,8 @@
             setTimeout(() => { overlay.style.visibility = 'hidden'; }, 900);
 
             initAudio();
+            indiceMelodia = 0;
+            tempoProximaNota = (audioCtx?.currentTime ?? 0) + 1.25;
             if (pingosChuva.length === 0) { for (let i = 0; i < 25; i++) pingosChuva.push(new PingoChuva()); }
         }
 
@@ -1881,12 +1878,12 @@
 
         function transitarParaF5() {
             faseAtual = 5; escalaCinza = null;
-            gerarPedrasF5(); conversaLibelulasTimer = 0; 
+            pedras = []; conversaLibelulasTimer = 0; 
             exibirCapitulo("Capítulo Cinco", "As Libélulas");
             if (gainWindNode && audioCtx) gainWindNode.gain.exponentialRampToValueAtTime(0.06, audioCtx.currentTime + 2.0);
             if (gainStreamNode && audioCtx) gainStreamNode.gain.exponentialRampToValueAtTime(0.015, audioCtx.currentTime + 2.0);
             
-            peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
+            peixe.angulo = -Math.PI / 2; peixe.init();
             peixeBranco.active = false; libelulas.length = 0;
             for (let i = 0; i < 4; i++) libelulas.push(new Libelula());
 
@@ -1974,6 +1971,7 @@
             const decorrido = agora - ultimoQuadro;
             if (decorrido < intervaloQuadro - 0.5) return;
             ultimoQuadro = agora - Math.max(0, decorrido - intervaloQuadro) % intervaloQuadro;
+            atualizarTrilhaLago();
             // Cria um fundo gradiente radial sofisticado e profundo (glowing zen pond) em vez de preto liso
             let pondGrad = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 40, canvas.width / 2, canvas.height / 2, Math.max(canvas.width, canvas.height));
             pondGrad.addColorStop(0, '#101d24');
