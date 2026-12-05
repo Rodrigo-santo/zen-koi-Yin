@@ -413,6 +413,25 @@
             #overlay h1 { margin-bottom: 6px; }
             #overlay p { margin-bottom: 12px; }
         }
+        #intro-credit {
+            position: absolute;
+            z-index: 5;
+            bottom: max(12%, calc(env(safe-area-inset-bottom) + 16px));
+            left: 0;
+            right: 0;
+            padding: 0 16px;
+            color: #eaeaea;
+            text-align: center;
+            font-family: 'Sawarabi Mincho', serif;
+            font-size: clamp(0.85rem, 3.2vw, 1.2rem);
+            letter-spacing: 0.12em;
+            text-shadow: 0 2px 8px #090e12;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.85s ease;
+        }
+
+        #intro-credit.show { opacity: 1; }
     </style>
 </head>
 <body>
@@ -476,6 +495,7 @@
         <button class="btn-restart" onclick="retornarAoMenu()">Voltar ao Início</button>
     </div>
 
+    <div id="intro-credit" role="status"></div>
     <canvas id="gameCanvas"></canvas>
 
     <script>
@@ -493,6 +513,15 @@
         ]);
         const teclas = new Set();
         let ponteiroAtivo = null;
+
+        const creditoIntro = document.getElementById('intro-credit');
+        const quadrosDanca = 360;
+        const passoDanca = 2 * Math.PI / quadrosDanca;
+        let anguloDanca = Math.PI;
+        let quadroIntro = 0;
+        let quadrosAteSaida = quadrosDanca;
+        let introAtiva = false;
+        let fechandoFase2 = false;
 
         let faseAtual = 0; // Inicia em 0 para a dança do menu
         let pedras = [];
@@ -655,6 +684,7 @@
 
         // === FUNÇÃO NARRATIVA VITAL ===
         function exibirCapitulo(num, titulo) {
+            const faseDoTitulo = faseAtual;
             bloqueioCapitulo = true; 
             peixeSeMoveuFase = false; 
 
@@ -683,11 +713,13 @@
             }
             
             setTimeout(() => {
+                if (faseAtual !== faseDoTitulo || fechandoFase2) return;
                 numEl.classList.add('state-visible');
                 titleEl.classList.add('state-visible');
             }, 1000);
             
             setTimeout(() => {
+                if (faseAtual !== faseDoTitulo || fechandoFase2) return;
                 numEl.classList.remove('state-visible');
                 titleEl.classList.remove('state-visible');
                 numEl.className = "chapter-text state-fadeout";
@@ -695,10 +727,12 @@
             }, 3500);
 
             setTimeout(() => {
+                if (faseAtual !== faseDoTitulo || fechandoFase2) return;
                 overlay.classList.remove('show');
             }, 4600);
 
             setTimeout(() => {
+                if (faseAtual !== faseDoTitulo || fechandoFase2) return;
                 bloqueioCapitulo = false;
                 numEl.className = "chapter-text";
                 titleEl.className = "chapter-text";
@@ -711,6 +745,68 @@
             }, 6400);
         }
 
+        function atualizarEspinha(koi, amplitude) {
+            const cabeca = koi.espinha[0];
+            cabeca.x = koi.x;
+            cabeca.y = koi.y;
+            cabeca.angulo = koi.angulo;
+
+            for (let i = 1; i < koi.numSegmentos; i++) {
+                const anterior = koi.espinha[i - 1];
+                const atual = koi.espinha[i];
+                const proporcao = i / (koi.numSegmentos - 1);
+                const atraso = Math.atan2(anterior.y - atual.y, anterior.x - atual.x);
+                const onda = Math.sin(koi.faseOndas - i * 0.56) * amplitude * proporcao;
+                const junta = atraso + onda - anterior.angulo;
+                const curva = Math.atan2(Math.sin(junta), Math.cos(junta));
+                const limite = 0.22 + proporcao * 0.28;
+                atual.angulo = anterior.angulo + Math.max(-limite, Math.min(limite, curva));
+                atual.x = anterior.x - Math.cos(atual.angulo) * koi.distSegmento;
+                atual.y = anterior.y - Math.sin(atual.angulo) * koi.distSegmento;
+            }
+        }
+
+        function nadarEmCirculo(koi, angulo, raio) {
+            const centroX = canvas.width / 2;
+            const centroY = canvas.height / 2;
+            for (let i = 0; i < koi.numSegmentos; i++) {
+                const t = i / (koi.numSegmentos - 1);
+                const fase = angulo - i * koi.distSegmento / raio;
+                const onda = Math.sin(koi.faseOndas - i * 0.57) * t * t;
+                const r = raio - 23 * t * t + onda * 8;
+                const segmento = koi.espinha[i];
+                segmento.x = centroX + Math.cos(fase) * r;
+                segmento.y = centroY + Math.sin(fase) * r;
+                segmento.angulo = i === 0
+                    ? Math.atan2(Math.cos(fase), -Math.sin(fase))
+                    : Math.atan2(koi.espinha[i - 1].y - segmento.y, koi.espinha[i - 1].x - segmento.x);
+            }
+            const cabeca = koi.espinha[0];
+            koi.x = cabeca.x;
+            koi.y = cabeca.y;
+            koi.angulo = cabeca.angulo;
+            koi.velocidade = raio * passoDanca;
+            koi.faseOndas += 0.085;
+        }
+
+        function atualizarAbertura() {
+            const raio = Math.min(91, canvas.width * 0.25, canvas.height * 0.27);
+            anguloDanca = (anguloDanca + passoDanca) % (2 * Math.PI);
+            nadarEmCirculo(peixeBranco, anguloDanca, raio);
+            nadarEmCirculo(peixe, anguloDanca + Math.PI, raio);
+            if (!introAtiva) return;
+
+            quadroIntro++;
+            if (quadroIntro === 150) creditoIntro.classList.remove('show');
+            if (quadroIntro < quadrosAteSaida) return;
+
+            peixeBranco.state = "intro_departure";
+            peixe.velocidade *= 0.7;
+            peixeBranco.awayTargetX = peixeBranco.x;
+            peixeBranco.awayTargetY = -canvas.height;
+            quadroIntro = -1;
+        }
+
         // === OBJETOS PEIXE YIN E YANG ===
         let peixe = {
             espinha: [], numSegmentos: 10, distSegmento: 10, x: canvas.width / 2, y: canvas.height / 2,
@@ -719,7 +815,7 @@
             init: function() {
                 this.espinha = [];
                 for (let i = 0; i < this.numSegmentos; i++) {
-                    this.espinha.push({ x: this.x - i * this.distSegmento, y: this.y, angulo: this.angulo });
+                    this.espinha.push({ x: this.x - Math.cos(this.angulo) * i * this.distSegmento, y: this.y - Math.sin(this.angulo) * i * this.distSegmento, angulo: this.angulo });
                 }
             },
             atualizar: function() {
@@ -736,20 +832,7 @@
                         this.velocidade = 0; this.faseOndas += 0.015; modoEntradaAutonoma = false;
                     }
                     this.angulo = -Math.PI / 2;
-                    if (this.espinha[0]) { this.espinha[0].x = this.x; this.espinha[0].y = this.y; this.espinha[0].angulo = this.angulo; }
-                    
-                    // --- CINEMÁTICA INVERSA ORGANICA RESTAURADA (MODO ENTRADA) ---
-                    for (let i = 1; i < this.numSegmentos; i++) {
-                        const segAnterior = this.espinha[i-1]; const segAtual = this.espinha[i];
-                        if (segAnterior && segAtual) {
-                            let dx = segAnterior.x - segAtual.x;
-                            let dy = segAnterior.y - segAtual.y;
-                            let anguloDesejado = Math.atan2(dy, dx);
-                            segAtual.angulo = anguloDesejado;
-                            segAtual.x = segAnterior.x - Math.cos(segAtual.angulo) * this.distSegmento;
-                            segAtual.y = segAnterior.y - Math.sin(segAtual.angulo) * this.distSegmento;
-                        }
-                    }
+                    atualizarEspinha(this, 0.13);
                     return;
                 }
 
@@ -771,21 +854,12 @@
                     // A saída fica além da área que pode receber um toque.
                     targetY = -75;
                 }
-                let isAutoCircling = false;
-
-                if ((faseAtual === 0 || faseAtual === 1) && !guiando && peixeBranco && peixeBranco.active && (peixeBranco.state === "circle" || peixeBranco.state === "menu_circle")) {
-                    isAutoCircling = true;
-                    // Órbita circular mútua síncrona: Yin segue a posição oposta de Yang na circunferência (180 graus de defasagem)
-                    targetX = canvas.width / 2 + Math.cos(peixeBranco.targetAngle + Math.PI) * 115;
-                    targetY = canvas.height / 2 + Math.sin(peixeBranco.targetAngle + Math.PI) * 115;
-                }
-
                 const dx = targetX - this.espinha[0].x; const dy = targetY - this.espinha[0].y;
                 const distancia = Math.hypot(dx, dy);
 
                 if (this.invulnTimer > 0) this.invulnTimer--;
 
-                if ((guiando || isAutoCircling) && distancia > 5) {
+                if (guiando && distancia > 5) {
                     let diff = Math.atan2(dy, dx) - this.angulo;
                     while (diff < -Math.PI) diff += Math.PI * 2;
                     while (diff > Math.PI) diff -= Math.PI * 2;
@@ -796,11 +870,7 @@
                 let acLocal = this.aceleracao;
                 if (faseAtual === 6) { maxVel = 0.62; acLocal = 0.007; }
 
-                if (isAutoCircling) {
-                    this.velocidade = 1.15 * velScale;
-                    this.faseOndas += 0.065 * velScale;
-                    peixeSeMoveuFase = true;
-                } else if (guiando && distancia > 8) {
+                if (guiando && distancia > 8) {
                     const ritmo = Math.min(1, Math.max(0.2, (distancia - 8) / 55));
                     const velocidadeAlvo = maxVel * ritmo * velScale;
                     this.velocidade += Math.max(-0.12, Math.min(acLocal * 2, velocidadeAlvo - this.velocidade));
@@ -834,7 +904,7 @@
                 this.y = Math.min(canvas.height - 14, proximoY);
 
                 // --- SISTEMA DE TRANSIÇÃO DE NÍVEIS ATUALIZADO SÍNCRONO ---
-                if (faseAtual === 1 && this.y < -40) transitarParaFase2();
+                if (faseAtual === 1 && this.y < -40) fecharParaFase2();
                 else if (faseAtual === 2 && this.y < -40) transitarParaFase3(); 
                 else if (faseAtual === 3 && this.y < -40) {
                     if (temEscamaBranca) { transitarParaFase4(); } 
@@ -857,39 +927,7 @@
                 }
                 else if (faseAtual === 8 && this.y < -40) retornarAoMenu();
 
-                if (this.espinha[0]) { this.espinha[0].x = this.x; this.espinha[0].y = this.y; this.espinha[0].angulo = this.angulo; }
-                
-                // --- CINEMÁTICA INVERSA CORRIGIDA COM PESCOÇO TRAVADO E CAUDA FLEXÍVEL COM RESTRIÇÕES DE JUNTA ---
-                for (let i = 1; i < this.numSegmentos; i++) {
-                    const segAnterior = this.espinha[i-1]; const segAtual = this.espinha[i];
-                    if (segAnterior && segAtual) {
-                        let dx = segAnterior.x - segAtual.x;
-                        let dy = segAnterior.y - segAtual.y;
-                        let anguloDesejado = Math.atan2(dy, dx);
-                        
-                        // Limitação de flexão das juntas (previne que o pescoço quebre ou fique duro)
-                        let diffSeg = anguloDesejado - segAtual.angulo;
-                        while (diffSeg < -Math.PI) diffSeg += Math.PI * 2;
-                        while (diffSeg > Math.PI) diffSeg -= Math.PI * 2;
-                        
-                        // Rigidez anatomica travada no pescoço (segmento 1) e flexibilidade progressiva na cauda
-                        let rigidez = (i === 1) ? 0.85 : 0.22 + (0.12 * (i / this.numSegmentos));
-                        segAtual.angulo += diffSeg * rigidez * velScale; 
-
-                        // --- LIMITAÇÃO ANGULAR FÍSICA PARA TRAVAR PESCOÇO E COSTAS ---
-                        let diffParent = segAtual.angulo - segAnterior.angulo;
-                        while (diffParent < -Math.PI) diffParent += Math.PI * 2;
-                        while (diffParent > Math.PI) diffParent -= Math.PI * 2;
-
-                        // Limites estritos: Pescoço (i=1): ~10 graus (0.17 rad). Costas (i=2,3): ~15 graus. Cauda (i>=4): mais flexível
-                        let maxBend = 0.12 + (0.05 * i);
-                        if (diffParent > maxBend) segAtual.angulo = segAnterior.angulo + maxBend;
-                        else if (diffParent < -maxBend) segAtual.angulo = segAnterior.angulo - maxBend;
-
-                        segAtual.x = segAnterior.x - Math.cos(segAtual.angulo) * this.distSegmento;
-                        segAtual.y = segAnterior.y - Math.sin(segAtual.angulo) * this.distSegmento;
-                    }
-                }
+                atualizarEspinha(this, 0.08 + 0.10 * Math.min(1, this.velocidade));
             },
             desenhar: function() {
                 let fill = 'rgba(20, 20, 20, 0.65)'; let stroke = 'rgba(90, 95, 100, 0.9)'; let detail = 'rgba(110, 115, 120, 0.4)';
@@ -912,17 +950,7 @@
                 // velScale inicializada de forma segura no topo do método para evitar ReferenceError (TDZ)
                 const velScale = bloqueioCapitulo ? 0.25 : 1.0;
 
-                if (bloqueioCapitulo) { 
-                    // Continua a atualizar a velocidade e rotação mesmo bloqueado (efeito câmara lenta cinematográfica do título)
-                    if (this.state === "circle" || this.state === "menu_circle") {
-                        this.targetAngle += 0.0125 * 0.25;
-                        this.x += Math.cos(this.angulo) * (1.25 * 0.25);
-                        this.y += Math.sin(this.angulo) * (1.25 * 0.25);
-                        this.faseOndas += 0.082 * 0.25;
-                    } else {
-                        this.velocidade = 0; this.faseOndas += 0.01; return; 
-                    }
-                }
+                if (bloqueioCapitulo && this.state !== "intro_departure") return;
 
                 if (faseAtual === 3) {
                     if (this.state === "ilusao_fading_in") {
@@ -959,92 +987,38 @@
                         }
                     }
                     this.faseOndas += 0.055;
-                    if (this.espinha[0]) { this.espinha[0].x = this.x; this.espinha[0].y = this.y; this.espinha[0].angulo = this.angulo; }
-                    for (let i = 1; i < this.numSegmentos; i++) {
-                        const segAnterior = this.espinha[i-1]; const segAtual = this.espinha[i];
-                        if (segAnterior && segAtual) {
-                            let dx = segAnterior.x - segAtual.x;
-                            let dy = segAnterior.y - segAtual.y;
-                            let anguloDesejado = Math.atan2(dy, dx);
-                            
-                            let diffSeg = anguloDesejado - segAtual.angulo;
-                            while (diffSeg < -Math.PI) diffSeg += Math.PI * 2;
-                            while (diffSeg > Math.PI) diffSeg -= Math.PI * 2;
-                            
-                            let rigidez = (i === 1) ? 0.85 : 0.22 + (0.12 * (i / this.numSegmentos));
-                            segAtual.angulo += diffSeg * rigidez * velScale;
-
-                            // --- LIMITAÇÃO ANGULAR FÍSICA NO PESCOÇO E COSTAS ---
-                            let diffParent = segAtual.angulo - segAnterior.angulo;
-                            while (diffParent < -Math.PI) diffParent += Math.PI * 2;
-                            while (diffParent > Math.PI) diffParent -= Math.PI * 2;
-
-                            let maxBend = 0.12 + (0.05 * i);
-                            if (diffParent > maxBend) segAtual.angulo = segAnterior.angulo + maxBend;
-                            else if (diffParent < -maxBend) segAtual.angulo = segAnterior.angulo - maxBend;
-
-                            segAtual.x = segAnterior.x - Math.cos(segAtual.angulo) * this.distSegmento;
-                            segAtual.y = segAnterior.y - Math.sin(segAtual.angulo) * this.distSegmento;
-                        }
-                    }
+                    atualizarEspinha(this, 0.09);
                     return;
                 }
 
                 if (this.state === "dead") {
                     this.faseOndas += 0.005; this.angulo = Math.PI * 0.35 + Math.sin(this.faseOndas) * 0.12;
-                    if (this.espinha[0]) { this.espinha[0].x = this.x; this.espinha[0].y = this.y; this.espinha[0].angulo = this.angulo; }
-                    for (let i = 1; i < this.numSegmentos; i++) {
-                        const segAnterior = this.espinha[i-1]; const segAtual = this.espinha[i];
-                        if (segAnterior && segAtual) {
-                            let dx = segAnterior.x - segAtual.x;
-                            let dy = segAnterior.y - segAtual.y;
-                            let anguloDesejado = Math.atan2(dy, dx);
-                            
-                            let diffSeg = anguloDesejado - segAtual.angulo;
-                            while (diffSeg < -Math.PI) diffSeg += Math.PI * 2;
-                            while (diffSeg > Math.PI) diffSeg -= Math.PI * 2;
-                            
-                            let rigidez = (i === 1) ? 0.85 : 0.22 + (0.12 * (i / this.numSegmentos));
-                            segAtual.angulo += diffSeg * rigidez;
-
-                            // --- LIMITAÇÃO ANGULAR FÍSICA NO PESCOÇO E COSTAS ---
-                            let diffParent = segAtual.angulo - segAnterior.angulo;
-                            while (diffParent < -Math.PI) diffParent += Math.PI * 2;
-                            while (diffParent > Math.PI) diffParent -= Math.PI * 2;
-
-                            let maxBend = 0.12 + (0.05 * i);
-                            if (diffParent > maxBend) segAtual.angulo = segAnterior.angulo + maxBend;
-                            else if (diffParent < -maxBend) segAtual.angulo = segAnterior.angulo - maxBend;
-
-                            segAtual.x = segAnterior.x - Math.cos(segAtual.angulo) * this.distSegmento;
-                            segAtual.y = segAnterior.y - Math.sin(segAtual.angulo) * this.distSegmento;
-                        }
-                    }
+                    atualizarEspinha(this, 0);
                     return;
                 }
 
                 let targetX, targetY;
-                if (this.state === "circle" || this.state === "menu_circle") {
-                    if (this.state === "circle") this.timer++; 
-                    this.targetAngle += 0.0125 * velScale;
-                    
-                    // Órbita circular sincronizada perfeita ao redor do centro do lago
-                    targetX = canvas.width / 2 + Math.cos(this.targetAngle) * 115;
-                    targetY = canvas.height / 2 + Math.sin(this.targetAngle) * 115;
-                    
-                    this.velocidade = 1.25 * velScale; 
-                    this.faseOndas += 0.082 * velScale; 
-                    
-                    if (this.timer > 1500 && this.state === "circle") { 
-                        this.state = "swimming_away"; 
-                        this.awayTargetX = this.x + (Math.random() * 200 - 100); 
-                        this.awayTargetY = -400;
-                    }
-                } else if (this.state === "swimming_away") {
+                if (this.state === "swimming_away" || this.state === "intro_departure") {
                     targetX = this.awayTargetX; targetY = this.awayTargetY;
-                    this.velocidade = Math.min(1.6, this.velocidade + this.aceleracao) * velScale;
+                    if (this.state === "intro_departure") {
+                        this.velocidade += (2.55 - this.velocidade) * 0.035;
+                        this.opacidade = Math.max(0, Math.min(1, (this.y + 145) / 165));
+                        if (this.opacidade === 0) {
+                            this.active = false;
+                            introAtiva = false;
+                            exibirCapitulo("Capítulo Um", "A Dança");
+                            return;
+                        }
+                    } else {
+                        if (this.y < -300) {
+                            this.active = false;
+                            return;
+                        }
+                        this.velocidade = Math.min(1.6, this.velocidade + this.aceleracao) * velScale;
+                    }
                     this.faseOndas += (this.velocidade * 0.06 + 0.03) * velScale;
-                    if (this.y < -300) this.active = false;
+                } else {
+                    return;
                 }
 
                 const dx = targetX - this.espinha[0].x; const dy = targetY - this.espinha[0].y;
@@ -1058,34 +1032,7 @@
                 this.x += Math.cos(this.angulo) * this.velocidade;
                 this.y += Math.sin(this.angulo) * this.velocidade;
 
-                if (this.espinha[0]) { this.espinha[0].x = this.x; this.espinha[0].y = this.y; this.espinha[0].angulo = this.angulo; }
-                for (let i = 1; i < this.numSegmentos; i++) {
-                    const segAnterior = this.espinha[i-1]; const segAtual = this.espinha[i];
-                    if (segAnterior && segAtual) {
-                        let dx = segAnterior.x - segAtual.x;
-                        let dy = segAnterior.y - segAtual.y;
-                        let anguloDesejado = Math.atan2(dy, dx);
-                        
-                        let diffSeg = anguloDesejado - segAtual.angulo;
-                        while (diffSeg < -Math.PI) diffSeg += Math.PI * 2;
-                        while (diffSeg > Math.PI) diffSeg -= Math.PI * 2;
-                        
-                        let rigidez = (i === 1) ? 0.85 : 0.22 + (0.12 * (i / this.numSegmentos));
-                        segAtual.angulo += diffSeg * rigidez * velScale;
-
-                        // --- LIMITAÇÃO ANGULAR FÍSICA NO PESCOÇO E COSTAS ---
-                        let diffParent = segAtual.angulo - segAnterior.angulo;
-                        while (diffParent < -Math.PI) diffParent += Math.PI * 2;
-                        while (diffParent > Math.PI) diffParent -= Math.PI * 2;
-
-                        let maxBend = 0.12 + (0.05 * i);
-                        if (diffParent > maxBend) segAtual.angulo = segAnterior.angulo + maxBend;
-                        else if (diffParent < -maxBend) segAtual.angulo = segAnterior.angulo - maxBend;
-
-                        segAtual.x = segAnterior.x - Math.cos(segAtual.angulo) * this.distSegmento;
-                        segAtual.y = segAnterior.y - Math.sin(segAtual.angulo) * this.distSegmento;
-                    }
-                }
+                atualizarEspinha(this, 0.16);
             },
             desenhar: function() {
                 const isDead = this.state === "dead";
@@ -1726,18 +1673,23 @@
 
         // === BOTÕES DE CONTROLE DA EXPERIÊNCIA DE INÍCIO ===
         function iniciarExperiencia() {
-            const overlay = document.getElementById('overlay'); 
+            if (faseAtual !== 0) return;
+            const overlay = document.getElementById('overlay');
             overlay.style.opacity = '0';
+            overlay.inert = true;
             
-            // Transita do menu para o Capítulo Um de forma fluida sem ecrã preto
             faseAtual = 1;
+            introAtiva = true;
+            quadroIntro = 0;
+            const ateLadoEsquerdo = (Math.PI - anguloDanca) / passoDanca;
+            quadrosAteSaida = quadrosDanca + ((Math.round(ateLadoEsquerdo) % quadrosDanca + quadrosDanca) % quadrosDanca);
+            if (quadrosAteSaida > quadrosDanca * 1.5) quadrosAteSaida -= quadrosDanca;
+            if (quadrosAteSaida < 240) quadrosAteSaida += quadrosDanca;
             peixeBranco.state = "circle";
-            peixeBranco.timer = 0;
+            creditoIntro.textContent = "Uma experiência audiovisual";
+            creditoIntro.classList.add('show');
 
-            setTimeout(() => {
-                overlay.style.visibility = 'hidden'; 
-                exibirCapitulo("Capítulo Um", "A Dança");
-            }, 1500);
+            setTimeout(() => { overlay.style.visibility = 'hidden'; }, 900);
 
             initAudio();
             if (pingosChuva.length === 0) { for (let i = 0; i < 25; i++) pingosChuva.push(new PingoChuva()); }
@@ -1745,6 +1697,8 @@
 
         function retornarAoMenu() {
             limparControles();
+            introAtiva = false;
+            creditoIntro.classList.remove('show');
             const overlay = document.getElementById('overlay');
             const betaOverlay = document.getElementById('beta-overlay');
             const instOverlay = document.getElementById('instructions-overlay');
@@ -1756,6 +1710,7 @@
             desativarDroneSombrio();
 
             if (overlay) {
+                overlay.inert = false;
                 overlay.style.opacity = '1';
                 overlay.style.visibility = 'visible';
             }
@@ -1859,6 +1814,17 @@
         }
 
         // --- ROTINAS SÍNCRONAS DE TRANSIÇÃO DE NÍVEL (Fases 2 a 8) ---
+        function fecharParaFase2() {
+            if (fechandoFase2) return;
+            fechandoFase2 = true;
+            limparControles();
+            document.getElementById('chapter-overlay').classList.add('show');
+            setTimeout(() => {
+                transitarParaFase2();
+                fechandoFase2 = false;
+            }, 2250);
+        }
+
         function transitarParaFase2() {
             faseAtual = 2; libelulas.length = 0; escalaCinza = null;
             exibirCapitulo("Capítulo Dois", "O Desvio");
@@ -1868,8 +1834,7 @@
             peixe.x = canvas.width / 2; peixe.y = canvas.height + 100; peixe.angulo = -Math.PI / 2; peixe.velocidade = 0; peixe.init();
             gerarPedrasFase2();
 
-            peixeBranco.active = true; peixeBranco.state = "swimming_away"; peixeBranco.x = canvas.width / 2; peixeBranco.y = 80;
-            peixeBranco.angulo = -Math.PI / 2; peixeBranco.velocidade = 1.6; peixeBranco.awayTargetX = canvas.width / 2; peixeBranco.awayTargetY = -400; peixeBranco.init();
+            peixeBranco.active = false;
 
             const hint = document.getElementById('hint'); hint.innerText = "Desvie das pedras para alcançar o topo";
             hint.classList.add('show'); setTimeout(() => { hint.classList.remove('show'); }, 4000);
@@ -2193,8 +2158,11 @@
                 } else { epilogueUI.classList.remove('show'); }
             }
 
+            const dancaSincronizada = faseAtual === 0 || (introAtiva && quadroIntro >= 0);
+            if (dancaSincronizada) atualizarAbertura();
+
             if (peixe) {
-                peixe.atualizar();
+                if (!dancaSincronizada && !fechandoFase2) peixe.atualizar();
                 if (peixe.velocidade > 0.3) {
                     const caudaFim = peixe.espinha[peixe.numSegmentos - 1];
                     if (caudaFim && Math.random() < 0.18) rastroPeixeList.push(new RastroPeixe(caudaFim.x, caudaFim.y, 8 + Math.random() * 8, caudaFim.angulo));
@@ -2204,13 +2172,13 @@
             }
 
             if (peixeBranco && peixeBranco.active) {
-                peixeBranco.atualizar();
-                if (peixeBranco.state !== "dead" && peixeBranco.velocidade > 0.3) {
+                if (!dancaSincronizada) peixeBranco.atualizar();
+                if (peixeBranco.active && peixeBranco.state !== "dead" && peixeBranco.velocidade > 0.3) {
                     const caudaFimYang = peixeBranco.espinha[peixeBranco.numSegmentos - 1];
                     if (caudaFimYang && Math.random() < 0.15) rastroPeixeList.push(new RastroPeixe(caudaFimYang.x, caudaFimYang.y, 7 + Math.random() * 6, caudaFimYang.angulo));
                     gerenciarArrastoAgua(peixeBranco, peixeBranco.velocidade);
                 }
-                peixeBranco.desenhar();
+                if (peixeBranco.active) peixeBranco.desenhar();
             }
 
         }
@@ -2256,7 +2224,7 @@
         const observadorCanvas = new ResizeObserver(resizeCanvas);
         observadorCanvas.observe(canvas);
         canvas.addEventListener('pointerdown', (evento) => {
-            if (faseAtual === 0 || ponteiroAtivo !== null || !evento.isPrimary || evento.button !== 0) return;
+            if (faseAtual === 0 || introAtiva || fechandoFase2 || ponteiroAtivo !== null || !evento.isPrimary || evento.button !== 0) return;
             moverPonteiro(evento);
             ponteiroAtivo = evento.pointerId;
             cursor.pressionado = true;
@@ -2271,7 +2239,7 @@
         }
         window.addEventListener('keydown', (evento) => {
             const tecla = evento.key.toLowerCase();
-            if (faseAtual === 0 || !direcoes.has(tecla) || evento.altKey || evento.ctrlKey || evento.metaKey) return;
+            if (faseAtual === 0 || introAtiva || fechandoFase2 || !direcoes.has(tecla) || evento.altKey || evento.ctrlKey || evento.metaKey) return;
             evento.preventDefault();
             teclas.add(tecla);
         });
